@@ -121,17 +121,22 @@ jobs:
 
       - name: Configure, build, and test (32-bit)
         run: |
-          docker run --rm -v "${{ github.workspace }}:/work" -w /work i386/perl:5.38 \
-            perl -MConfig -e '
-              if (system("cpanm", "--notest", "--installdeps", ".") != 0) {
-                system("cpanm", "--notest", "https://github.com/tsee/Statistics-CaseResampling/archive/refs/heads/master.tar.gz") == 0 or exit 1;
-                system("cpanm", "--notest", "--installdeps", ".") == 0 or exit 1;
-              }
-              for my $cmd (
-                [$^X, "Makefile.PL"],
-                [$Config{make}, "CCFLAGS=$Config{ccflags} -Wall -Wextra -Werror -Wno-unused-parameter", "OPTIMIZE=-O2 -g"],
-                ["prove", "-b", "-v", "t/"],
-              ) {
-                system(@$cmd) == 0 or exit 1;
-              }
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${{ github.workspace }}:/work" -w /work i386/perl:5.38 \
+            bash -c '
+              set -e
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends curl ca-certificates
+              perl -MConfig -e '\''
+                if (system("cpanm", "--notest", "--installdeps", ".") != 0) {
+                  system("cpanm", "--notest", "https://github.com/tsee/Statistics-CaseResampling/archive/refs/heads/master.tar.gz") == 0 or exit 1;
+                  system("cpanm", "--notest", "--installdeps", ".") == 0 or exit 1;
+                }
+                for my $cmd (
+                  [$^X, "Makefile.PL"],
+                  [$Config{make}, "CCFLAGS=$Config{ccflags} -Wall -Wextra -Werror -Wno-unused-parameter", "OPTIMIZE=-O2 -g"],
+                  ["prove", "-b", "-v", "t/"],
+                ) {
+                  system(@$cmd) == 0 or exit 1;
+                }
+              '\''
             '

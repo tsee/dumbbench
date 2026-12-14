@@ -2,7 +2,7 @@ name: XS CI
 
 on:
   push:
-    branches: [ master ]
+    branches: [ '**' ]
     paths-ignore:
       - '.github/workflows/linux.yml'
       - '.github/workflows/macos.yml'
@@ -119,24 +119,75 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Set up Perl on host
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.38'
+          multi-thread: false
+
+      - name: Fetch CPAN dependency tarballs on host
+        shell: bash
+        run: |
+          DISTS="${{ runner.temp }}/ci-dists"
+          HOST_LL="${{ runner.temp }}/host-ll"
+          mkdir -p "$DISTS" "$HOST_LL"
+          if ! cpanm --notest --save-dists "$DISTS" -L "$HOST_LL" --installdeps .; then
+            cpanm --notest --save-dists "$DISTS" -L "$HOST_LL" https://github.com/tsee/Statistics-CaseResampling/archive/refs/heads/master.tar.gz
+            cpanm --notest --save-dists "$DISTS" -L "$HOST_LL" --installdeps .
+          fi
+          perl -e '
+            use File::Find;
+            my $dists = shift @ARGV;
+            my $log = "$ENV{HOME}/.cpanm/build.log";
+            my @files;
+            find(sub {
+              return unless -f $_ && /\.(?:tar\.gz|tgz|tar\.bz2|zip)$/i;
+              my $p = $File::Find::name;
+              $p =~ s{^\Q$dists\E/}{};
+              push @files, $p;
+            }, $dists);
+            my (@order, %seen);
+            if (open my $fh, "<", $log) {
+              while (<$fh>) {
+                if (/Successfully installed (\S+)/) {
+                  my $dist = $1;
+                  for my $f (@files) {
+                    next if $seen{$f};
+                    if ($f =~ m{(?:^|/)\Q$dist\E\.(?:tar\.gz|tgz|tar\.bz2|zip)$}i) {
+                      push @order, "/dists/$f";
+                      $seen{$f} = 1;
+                      last;
+                    }
+                  }
+                }
+              }
+              close $fh;
+            }
+            for my $f (sort @files) {
+              push @order, "/dists/$f" unless $seen{$f};
+            }
+            open my $out, ">", "$dists/order.txt" or die "write order.txt: $!";
+            print {$out} "$_\n" for @order;
+            close $out;
+            print "Saved " . scalar(@order) . " dist archives\n";
+          ' "$DISTS"
+
       - name: Configure, build, and test (32-bit)
         run: |
-          docker run --rm --network=host -e DEBIAN_FRONTEND=noninteractive -v "${{ github.workspace }}:/work" -w /work i386/perl:5.38 \
-            bash -c '
-              set -e
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends curl ca-certificates
-              perl -MConfig -e '\''
-                if (system("cpanm", "--notest", "--installdeps", ".") != 0) {
-                  system("cpanm", "--notest", "https://github.com/tsee/Statistics-CaseResampling/archive/refs/heads/master.tar.gz") == 0 or exit 1;
-                  system("cpanm", "--notest", "--installdeps", ".") == 0 or exit 1;
-                }
-                for my $cmd (
-                  [$^X, "Makefile.PL"],
-                  [$Config{make}, "CCFLAGS=$Config{ccflags} -Wall -Wextra -Werror -Wno-unused-parameter", "OPTIMIZE=-O2 -g"],
-                  ["prove", "-b", "-v", "t/"],
-                ) {
-                  system(@$cmd) == 0 or exit 1;
-                }
-              '\''
+          docker run --rm --network=host -v "${{ github.workspace }}:/work" -v "${{ runner.temp }}/ci-dists:/dists:ro" -w /work i386/perl:5.38 \
+            perl -MConfig -e '
+              open my $fh, "<", "/dists/order.txt" or die "read /dists/order.txt: $!";
+              while (my $tb = <$fh>) {
+                chomp $tb;
+                next unless length $tb;
+                system("cpanm", "--notest", $tb) == 0 or exit 1;
+              }
+              close $fh;
+              for my $cmd (
+                [$^X, "Makefile.PL"],
+                [$Config{make}, "CCFLAGS=$Config{ccflags} -Wall -Wextra -Werror -Wno-unused-parameter", "OPTIMIZE=-O2 -g"],
+                ["prove", "-b", "-v", "t/"],
+              ) {
+                system(@$cmd) == 0 or exit 1;
+              }
             '

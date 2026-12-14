@@ -62,6 +62,7 @@ Advanced / CI Options:
  --samples=N       Fixed sample budget per benchmark.
  --interleaved / --no-interleaved  Toggle interleaved block execution.
  --fork            Run each measurement sample in an isolated child process.
+ --check-governor / --no-check-governor  Warn on non-performance CPU governor/turbo (default: on).
 USAGE
   exit(1);
 }
@@ -94,6 +95,7 @@ our $WarmupSec       = 0.05;
 our $Samples         = undef;
 our $Interleaved     = 1;
 our $ForkMode        = 0;
+our $CheckGovernor   = 1;
 
 Getopt::Long::Configure('bundling');
 GetOptions(
@@ -126,6 +128,7 @@ GetOptions(
   'samples=i'        => \$Samples,
   'interleaved!'     => \$Interleaved,
   'fork'             => \$ForkMode,
+  'check-governor!'  => \$CheckGovernor,
 );
 
 if ($RawOutput) {
@@ -157,6 +160,7 @@ my %bench_opts = (
   warmup_seconds       => $WarmupSec,
   interleaved          => $Interleaved,
   isolation            => ($ForkMode ? 'fork' : 'in_process'),
+  check_cpu_governor   => ($PinFrequency ? 0 : $CheckGovernor),
 );
 $bench_opts{variability_measure} = 'std_dev' if $UseStdDeviation;
 $bench_opts{samples}             = $Samples if defined $Samples;
@@ -244,6 +248,11 @@ elsif ($Summary) {
 }
 else {
   $bench->report($RawOutput, { float => $FloatOutput } );
+  if ($V && !$RawOutput && $bench->can('environment_warnings')) {
+    for my $w (@{$bench->environment_warnings}) {
+      print "Environment: Warning: $w\n";
+    }
+  }
 }
 
 if ($BaselineFile) {

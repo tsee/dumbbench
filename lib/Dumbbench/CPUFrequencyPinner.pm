@@ -25,6 +25,177 @@ sub supported {
   return OS_SUPPORTED;
 }
 
+sub _read_sysfs_line {
+  my ($path) = @_;
+  return undef unless defined $path && -r $path;
+  open my $fh, '<', $path or return undef;
+  my $line = <$fh>;
+  close $fh;
+  return undef unless defined $line;
+  $line =~ s/^\s+|\s+$//g;
+  return length($line) ? $line : undef;
+}
+
+sub _cpu_dirs {
+  my ($base_path) = @_;
+  return () unless defined $base_path && -d $base_path;
+  opendir my $dh, $base_path or return ();
+  my @cpus = sort {
+    my ($na) = ($a =~ /^cpu(\d+)$/);
+    my ($nb) = ($b =~ /^cpu(\d+)$/);
+    $na <=> $nb;
+  } grep { /^cpu\d+$/ && -d "$base_path/$_" } readdir($dh);
+  closedir $dh;
+  return @cpus;
+}
+
+sub inspect {
+  my @args = @_;
+  shift @args if @args && (
+    (!ref($args[0]) && defined($args[0]) && $args[0]->isa(__PACKAGE__))
+    || (ref($args[0]) && eval { $args[0]->isa(__PACKAGE__) })
+  );
+  my $opts = (@args == 1 && ref($args[0]) eq 'HASH') ? $args[0] : { @args };
+
+  my $has_custom_base = exists $opts->{base_path};
+  my $base_path = $has_custom_base ? $opts->{base_path} : '/sys/devices/system/cpu';
+
+  my %empty = (
+    supported          => 0,
+    ncpus              => 0,
+    driver             => undef,
+    governor           => undef,
+    governors          => [],
+    epp                => undef,
+    turbo_enabled      => undef,
+    boost_source       => undef,
+    pstate_status      => undef,
+    min_freq_khz       => undef,
+    max_freq_khz       => undef,
+    frequencies_pinned => 0,
+    warnings           => [],
+  );
+
+  if (!$has_custom_base && !OS_SUPPORTED) {
+    return \%empty;
+  }
+
+  my @cpus = _cpu_dirs($base_path);
+  return \%empty unless @cpus;
+
+  my (@governors, @drivers, @epps, @mins, @maxs);
+  my $has_cpufreq = 0;
+
+  for my $cpu (@cpus) {
+    my $cpufreq = "$base_path/$cpu/cpufreq";
+    next unless -d $cpufreq;
+    $has_cpufreq = 1;
+
+    my $gov = _read_sysfs_line("$cpufreq/scaling_governor");
+    push @governors, $gov if defined $gov;
+
+    my $drv = _read_sysfs_line("$cpufreq/scaling_driver");
+    push @drivers, $drv if defined $drv;
+
+    my $epp = _read_sysfs_line("$cpufreq/energy_performance_preference");
+    push @epps, $epp if defined $epp;
+
+    my $fmin = _read_sysfs_line("$cpufreq/scaling_min_freq");
+    push @mins, 0 + $fmin if defined $fmin && $fmin =~ /^\d+$/;
+
+    my $fmax = _read_sysfs_line("$cpufreq/scaling_max_freq");
+    push @maxs, 0 + $fmax if defined $fmax && $fmax =~ /^\d+$/;
+  }
+
+  my ($turbo_enabled, $boost_source);
+  my $no_turbo = _read_sysfs_line("$base_path/intel_pstate/no_turbo");
+  if (defined $no_turbo && $no_turbo =~ /^[01]$/) {
+    $turbo_enabled = ($no_turbo eq '0') ? 1 : 0;
+    $boost_source  = 'intel_pstate/no_turbo';
+  }
+  else {
+    my $boost = _read_sysfs_line("$base_path/cpufreq/boost");
+    if (defined $boost && $boost =~ /^[01]$/) {
+      $turbo_enabled = ($boost eq '1') ? 1 : 0;
+      $boost_source  = 'cpufreq/boost';
+    }
+  }
+
+  my $pstate_status = _read_sysfs_line("$base_path/intel_pstate/status");
+  if (!defined $pstate_status) {
+    $pstate_status = _read_sysfs_line("$base_path/amd_pstate/status");
+  }
+
+  if (!$has_cpufreq && !defined($turbo_enabled) && !defined($pstate_status)) {
+    return \%empty;
+  }
+
+  my %uniq_gov = map { $_ => 1 } @governors;
+  my $governor;
+  if (@governors) {
+    $governor = (scalar(keys %uniq_gov) == 1) ? $governors[0] : 'mixed';
+  }
+
+  my %uniq_drv = map { $_ => 1 } @drivers;
+  my $driver = @drivers ? ((scalar(keys %uniq_drv) == 1) ? $drivers[0] : 'mixed') : undef;
+
+  my %uniq_epp = map { $_ => 1 } @epps;
+  my $epp = @epps ? ((scalar(keys %uniq_epp) == 1) ? $epps[0] : 'mixed') : undef;
+
+  my ($min_khz, $max_khz);
+  if (@mins) {
+    $min_khz = $mins[0];
+    for my $v (@mins) { $min_khz = $v if $v < $min_khz; }
+  }
+  if (@maxs) {
+    $max_khz = $maxs[0];
+    for my $v (@maxs) { $max_khz = $v if $v > $max_khz; }
+  }
+
+  my $pinned = 0;
+  if (@mins && @maxs && @mins == @maxs) {
+    $pinned = 1;
+    for my $i (0 .. $#mins) {
+      if ($mins[$i] != $maxs[$i]) {
+        $pinned = 0;
+        last;
+      }
+    }
+  }
+
+  my @warnings;
+  if (defined $governor) {
+    if ($governor eq 'mixed') {
+      push @warnings, 'CPU scaling governors differ across cores (mixed); frequency scaling may add benchmark noise';
+    }
+    elsif ($governor ne 'performance' && !($governor eq 'userspace' && $pinned)) {
+      push @warnings, "CPU scaling governor is '$governor' (not 'performance'); dynamic frequency scaling may add benchmark noise";
+    }
+  }
+  if (defined($turbo_enabled) && $turbo_enabled) {
+    push @warnings, "CPU turbo/boost is enabled ($boost_source); thermal/boost variance may affect repeatability";
+  }
+  if (defined($governor) && $governor eq 'performance' && defined($epp) && $epp ne 'performance' && $epp ne 'default') {
+    push @warnings, "CPU energy_performance_preference is '$epp' (not 'performance'); hardware P-state hints may throttle clocks";
+  }
+
+  return {
+    supported          => 1,
+    ncpus              => scalar(@cpus),
+    driver             => $driver,
+    governor           => $governor,
+    governors          => \@governors,
+    epp                => $epp,
+    turbo_enabled      => $turbo_enabled,
+    boost_source       => $boost_source,
+    pstate_status      => $pstate_status,
+    min_freq_khz       => $min_khz,
+    max_freq_khz       => $max_khz,
+    frequencies_pinned => $pinned,
+    warnings           => \@warnings,
+  };
+}
+
 sub ncpus {
   my $self = shift;
   die "OS not supported!" if not OS_SUPPORTED;
@@ -136,3 +307,27 @@ sub DESTROY {
 }
 
 1;
+
+__END__
+
+=head1 NAME
+
+Dumbbench::CPUFrequencyPinner - Inspect and optionally pin Linux CPU frequencies
+
+=head1 SYNOPSIS
+
+  my $info = Dumbbench::CPUFrequencyPinner->inspect();
+  if ($info->{supported}) {
+    print "Governor: $info->{governor}\n";
+    warn "$_\n" for @{$info->{warnings}};
+  }
+
+=head1 DESCRIPTION
+
+Provides non-destructive, read-only inspection of Linux C<cpufreq> /
+C<intel_pstate> / C<amd_pstate> governor, energy-performance preference, and
+turbo/boost settings via C<inspect(\%opts)>, as well as the legacy
+C<sudo>-based frequency pinner interface (C<new>, C<set_min_frequencies>,
+C<set_max_frequencies>, C<reset_frequencies>).
+
+=cut

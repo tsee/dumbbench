@@ -28,11 +28,25 @@ sub _read_cpu_model {
 
 sub capture_environment {
   my ($bench) = @_;
+  my $gov_info;
+  if ($bench && $bench->can('cpu_governor_info')) {
+    $gov_info = $bench->cpu_governor_info;
+  }
+  else {
+    require Dumbbench::CPUFrequencyPinner;
+    $gov_info = Dumbbench::CPUFrequencyPinner->inspect;
+  }
+  my $turbo = ($gov_info && defined($gov_info->{turbo_enabled}))
+    ? ($gov_info->{turbo_enabled} ? JSON::PP::true : JSON::PP::false)
+    : undef;
   return {
     perl_version        => sprintf('v%vd', $^V),
     osname              => $^O,
     archname            => $Config::Config{archname},
     cpu_model           => _read_cpu_model(),
+    cpu_governor        => $gov_info ? $gov_info->{governor} : undef,
+    cpu_scaling_driver  => $gov_info ? $gov_info->{driver} : undef,
+    cpu_turbo_enabled   => $turbo,
     perl_hash_seed      => $ENV{PERL_HASH_SEED},
     clock_source        => Dumbbench::_xs_clock_source(),
     clock_resolution_ns => Dumbbench::_xs_clock_resolution_ns(),

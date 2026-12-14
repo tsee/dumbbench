@@ -44,6 +44,7 @@ use Class::XSAccessor {
     stopping
     isolation
     rope_threshold
+    check_cpu_governor
   )],
   accessors => [qw(verbosity)],
 };
@@ -79,6 +80,7 @@ sub new {
       stopping                   => undef,
       isolation                  => 'in_process',
       rope_threshold             => 0.015,
+      check_cpu_governor         => 1,
       _ran_interleaved           => 0,
       _explicit_subtract_dry_run => exists($args{subtract_dry_run}) ? 1 : 0,
       _legacy_stats_mode         => (exists($args{variability_measure}) || exists($args{outlier_rejection})) ? 1 : 0,
@@ -612,6 +614,32 @@ sub summary_table {
   return Dumbbench::Report::summary_table($self, $opts);
 }
 
+sub cpu_governor_info {
+  my ($self, $opts) = @_;
+  $opts ||= {};
+  require Dumbbench::CPUFrequencyPinner;
+  if (exists $opts->{base_path}) {
+    return Dumbbench::CPUFrequencyPinner->inspect($opts);
+  }
+  if (!$self->{_cpu_governor_info}) {
+    $self->{_cpu_governor_info} = Dumbbench::CPUFrequencyPinner->inspect($opts);
+  }
+  return $self->{_cpu_governor_info};
+}
+
+sub environment_warnings {
+  my ($self, $opts) = @_;
+  $opts ||= {};
+  my $check = exists($opts->{check_cpu_governor})
+    ? $opts->{check_cpu_governor}
+    : $self->check_cpu_governor;
+  return [] unless $check;
+  my $info = $self->cpu_governor_info($opts);
+  return ($info && ref($info->{warnings}) eq 'ARRAY')
+    ? [@{$info->{warnings}}]
+    : [];
+}
+
 sub to_json {
   my ($self) = @_;
   require Dumbbench::Baseline;
@@ -924,6 +952,17 @@ Prints a short report about the benchmark results.
 Returns a list of all instance objects in this benchmark set.
 The instance objects each have a C<result()> and C<dry_result()>
 method for accessing the numeric benchmark results.
+
+=head2 cpu_governor_info
+
+  my $info = $bench->cpu_governor_info();
+
+Returns a read-only inspection hashref from
+L<Dumbbench::CPUFrequencyPinner/inspect> describing the Linux C<cpufreq> /
+C<intel_pstate> / C<amd_pstate> governor, driver, energy-performance preference,
+turbo/boost state, and any environment warnings. Set
+C<< check_cpu_governor => 0 >> in C<new()> to suppress environment warnings in
+reports.
 
 =head2 box_plot
 

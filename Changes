@@ -15,6 +15,9 @@ Revision history for Perl module Dumbbench
 	* Fix negative rates on fast subs (#3), float constructor option (#2),
 	  Cmd::single_dry_run CLOCK_MONOTONIC, PerlEval::doeval loop bug, and
 	  bin/dumbbench Perl 5.8.5 compatibility.
+	* Add read-only CPU governor, EPP, and turbo/boost diagnostics in
+	  Dumbbench::CPUFrequencyPinner->inspect(), summary_table, JSON
+	  baseline environment metadata, and bin/dumbbench (--check-governor).
 
 0.505 2024-10-15T17:43:05Z
 	* fix a Pod problem

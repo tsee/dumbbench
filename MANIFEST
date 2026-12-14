@@ -53,6 +53,7 @@ t/110_bdumb_cmpthese.t
 t/120_compare_rope.t
 t/130_reporting.t
 t/140_baselines_cli.t
+t/150_cpu_governor.t
 t/lib/SyntheticInstance.pm
 xt/at_000_eval_vs_sub.t
 xt/at_000_external_vs_eval.t

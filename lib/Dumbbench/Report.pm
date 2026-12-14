@@ -159,6 +159,12 @@ sub summary_table {
     }
   }
 
+  if (!$opts->{no_env_warnings} && $bench->can('environment_warnings')) {
+    for my $w (@{$bench->environment_warnings($opts)}) {
+      push @warnings, "Environment: Warning: $w";
+    }
+  }
+
   if (@warnings) {
     $out .= "\n" . join("\n", @warnings) . "\n";
   }

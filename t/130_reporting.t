@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 19;
+use Test::More tests => 21;
 use Capture::Tiny qw(capture);
 use Statistics::CaseResampling qw(with_seed);
 use lib 't/lib';
@@ -42,6 +42,7 @@ use SyntheticInstance;
 
   my $tbl = with_seed(40201, sub { $b->summary_table({ ascii => 1 }) });
   like($tbl, qr/Name\s+Estimate\s+95% CI\s+p95\s+Outliers\s+Distribution/, 'summary_table header present');
+  unlike((split /\n/, $tbl)[0], qr/\s+\z/, 'summary_table header has no trailing whitespace');
   like($tbl, qr/fast/, 'summary_table includes fast');
   like($tbl, qr/slow/, 'summary_table includes slow');
   like($tbl, qr/Comparisons vs fast:/, 'summary_table includes comparison section');
@@ -60,5 +61,14 @@ use SyntheticInstance;
     my ($u_out, $u_err) = with_seed(40201, sub { capture { $b->report(0, { table => 1, ascii => 0 }) } });
     unlike($u_err, qr/Wide character/, 'UTF-8 report(table => 1) emits no Wide character warning');
     like($u_out, qr/Name\s+Estimate\s+95% CI/, 'UTF-8 report(table => 1) prints table');
+  }
+
+  # Legacy report() reflects Tukey outlier count in v2 mode
+  {
+    my $bo = Dumbbench->new(samples => 20, warmup_runs => 0, resamples => 200);
+    $bo->add_instances(SyntheticInstance->new(name => 'spiky', run_timings => [(1.0) x 16, (50.0) x 4]));
+    $bo->run;
+    my ($o_out, $o_err) = capture { $bo->report() };
+    like($o_out, qr/spiky: Ran 20 iterations \(4 outliers\)\./, 'legacy report() displays Tukey outlier count in v2 mode');
   }
 }

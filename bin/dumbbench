@@ -58,7 +58,7 @@ Advanced / CI Options:
  --baseline=F      Compare current run against saved JSON baseline F.
  --fail-on-regression  Exit with status 2 if --baseline detects a regression.
  --rope=F          ROPE practical-significance threshold (default: 0.015).
- --warmup=SEC      Warmup duration in seconds (default: 0.05).
+ --warmup=SEC      Warmup duration in seconds (default: 0.2).
  --samples=N       Fixed sample budget per benchmark.
  --interleaved / --no-interleaved  Toggle interleaved block execution.
  --fork            Run each measurement sample in an isolated child process.
@@ -91,7 +91,7 @@ our $SaveBaseline    = undef;
 our $BaselineFile    = undef;
 our $FailOnReg       = 0;
 our $Rope            = 0.015;
-our $WarmupSec       = 0.05;
+our $WarmupSec       = 0.2;
 our $Samples         = undef;
 our $Interleaved     = 1;
 our $ForkMode        = 0;

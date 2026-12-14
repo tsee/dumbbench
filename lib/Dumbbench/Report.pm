@@ -138,7 +138,8 @@ sub summary_table {
     }
   }
 
-  my $fmt = join('  ', map { "%-${_}s" } @widths) . "\n";
+  my @fmt_cols = ((map { "%-${_}s" } @widths[0 .. $#widths - 1]), '%s');
+  my $fmt = join('  ', @fmt_cols) . "\n";
   my $sep = join('  ', map { '-' x $_ } @widths) . "\n";
   my $out = '';
   $out .= sprintf($fmt, @headers);

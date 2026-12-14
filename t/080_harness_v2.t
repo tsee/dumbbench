@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 22;
+use Test::More tests => 23;
 use Capture::Tiny qw(capture);
 use lib 't/lib';
 use Dumbbench;
@@ -138,4 +138,34 @@ use SyntheticInstance;
   $b->add_instances($inst);
   $b->run;
   ok(scalar(grep { /Elevated outlier rate/ } @{$inst->result->warnings}) >= 1, 'elevated outlier rate emits warning');
+}
+
+# 7. Warmup runs before calibrate_batch()
+{
+  my @events;
+  package WarmupOrderTestInstance;
+  use parent 'Dumbbench::Instance';
+  sub calibrate_batch {
+    my $self = shift;
+    push @events, 'calibrate';
+    my $fit = {
+      method                    => 'direct',
+      batch_size                => 1,
+      slope                     => undef,
+      intercept                 => 0,
+      r_squared                 => 1.0,
+      max_rel_per_iter_residual => 0.0,
+      linear_ok                 => 1,
+    };
+    $self->batch_fit($fit);
+    return $fit;
+  }
+  sub single_run { push @events, 'run'; return 0.01; }
+  sub single_dry_run { return 0.0001; }
+  package main;
+
+  my $b = Dumbbench->new(samples => 3, warmup_runs => 2, resamples => 100);
+  $b->add_instances(WarmupOrderTestInstance->new(name => 'wo'));
+  $b->run;
+  is_deeply(\@events, [qw(run run calibrate run run run)], 'warmup runs before calibrate_batch()');
 }

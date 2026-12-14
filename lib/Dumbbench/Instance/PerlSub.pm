@@ -145,11 +145,17 @@ sub calibrate_batch {
   }
 
   my @mults = (1, 3, 2, 5, 4);
+  my %samples_by_mult = map { $_ => [] } @mults;
+  for (1 .. 3) {
+    for my $m (@mults) {
+      push @{$samples_by_mult{$m}}, $self->run_batch($n_min * $m, 0);
+    }
+  }
   my (@xs, @ys);
   for my $m (@mults) {
-    my $nb = $n_min * $m;
-    push @xs, $nb;
-    push @ys, $self->run_batch($nb, 0);
+    my @sorted = sort { $a <=> $b } @{$samples_by_mult{$m}};
+    push @xs, $n_min * $m;
+    push @ys, $sorted[1];
   }
 
   require Dumbbench::Stats;

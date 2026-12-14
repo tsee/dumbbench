@@ -21,6 +21,9 @@ Revision history for Perl module Dumbbench
 	* Encode UTF-8 summary tables cleanly without Wide character warnings
 	  and let bin/dumbbench --code/--package use calibrated batching
 	  without forced dry-run subtraction by default.
+	* Run warmup before batch calibration (default warmup 0.2s), use
+	  median-of-3 calibration probes, trim trailing padding in
+	  summary_table, and surface v2 Tukey outlier counts in report().
 
 0.505 2024-10-15T17:43:05Z
 	* fix a Pod problem

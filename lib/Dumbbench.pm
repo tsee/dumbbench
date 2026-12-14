@@ -67,7 +67,7 @@ sub new {
       started                    => 0,
       outlier_rejection          => 3,
       subtract_dry_run           => 1,
-      warmup_seconds             => 0.05,
+      warmup_seconds             => 0.2,
       warmup_runs                => undef,
       samples                    => undef,
       estimator                  => 'median',
@@ -174,10 +174,10 @@ sub _prepare_instance {
   if ($instance->can('use_xs_loop')) {
     $instance->use_xs_loop($self->use_xs_loop);
   }
+  $self->_run_warmup($instance, 0);
   if ($instance->can('calibrate_batch') && !$instance->batch_fit) {
     $instance->calibrate_batch();
   }
-  $self->_run_warmup($instance, 0);
 }
 
 sub _finalize_instance_v2 {
@@ -189,10 +189,11 @@ sub _finalize_instance_v2 {
   $instance->{timings} = $timings;
   if (defined($instance->dry_result) && $self->_should_dry_run($instance)) {
     my $sub = $result - $instance->dry_result;
-    if ($sub->raw_number > 0) {
-      $sub->{_dbr_v2} = $result->{_dbr_v2};
-      $result = $sub;
-    }
+      if ($sub->raw_number > 0) {
+        $sub->{_dbr_v2} = $result->{_dbr_v2};
+        $sub->{_dbr_nsamples} = $result->{_dbr_nsamples};
+        $result = $sub;
+      }
     else {
       push @{$result->warnings}, 'Dry-run subtraction produced non-positive timing; keeping unsubtracted estimate';
     }
@@ -360,7 +361,7 @@ sub _run_warmup {
     return;
   }
 
-  my $max_w = $instance->isa('Dumbbench::Instance::Cmd') ? 5 : 20;
+  my $max_w = $instance->isa('Dumbbench::Instance::Cmd') ? 5 : 2000;
   my $t_end = Dumbbench::_xs_clock_now() + $w_sec;
   my $cnt = 0;
   while ($cnt < $max_w) {
@@ -499,12 +500,13 @@ sub _run {
   if (!$dry && $instance->can('use_xs_loop')) {
     $instance->use_xs_loop($self->use_xs_loop);
   }
-  if (!$dry && $instance->can('calibrate_batch') && !$instance->batch_fit) {
-    $instance->calibrate_batch();
-  }
 
   print "${name}Running initial timing for warming up the cache...\n" if $V;
   $self->_run_warmup($instance, $dry);
+
+  if (!$dry && $instance->can('calibrate_batch') && !$instance->batch_fit) {
+    $instance->calibrate_batch();
+  }
 
   my $n_loop_cnt = $dry ? 0 : 0;
   my @timings;
@@ -598,6 +600,7 @@ sub _run {
       my $sub = $result - $instance->dry_result;
       if ($sub->raw_number > 0 || $self->{_legacy_stats_mode}) {
         $sub->{_dbr_v2} = $result->{_dbr_v2};
+        $sub->{_dbr_nsamples} = $result->{_dbr_nsamples};
         $result = $sub;
       }
       else {
@@ -685,11 +688,15 @@ sub report {
       my $mean = $result->raw_number;
       my $sigma = $result->raw_error->[0];
       my $name = $instance->_name_prefix;
+      my $n_out = scalar(@{$instance->timings}) - $result->nsamples;
+      if ($n_out == 0 && $result->can('outliers') && $result->outliers && defined($result->outliers->{total_outliers})) {
+        $n_out = $result->outliers->{total_outliers};
+      }
       printf(
         "%sRan %u iterations (%u outliers).\n",
         $name,
         scalar(@{$instance->timings}),
-        scalar(@{$instance->timings})-$result->nsamples
+        $n_out
       );
       printf(
         "%sRounded run time per iteration (seconds): %s (%.1f%%)\n",

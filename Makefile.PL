@@ -91,7 +91,7 @@ my %WriteMakefile = (
 		'Number::WithError' => '1.00',
 		'Params::Util'      => '0',
 		'parent'            => '0',
-		'Statistics::CaseResampling' => '0.06',
+		'Statistics::CaseResampling' => '1.02',
 		# Time::HiRes::clock_gettime() for Windows was implemented in 1.9764
 		'Time::HiRes'       => ($^O eq 'MSWin32' ? '1.9764': '0'),
 		},

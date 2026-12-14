@@ -2,10 +2,9 @@ package # hide from PAUSE
   Dumbbench::Instance::PerlEval::_Lexical;
 # clean lexical scope
 sub doeval {
-  local $_ = shift;
-  for (1..$_) {
+  for (1..$_[0]) {
     local $_;
-    eval ${shift()};
+    eval ${$_[1]};
   }
 }
 

@@ -130,17 +130,15 @@ sub single_dry_run {
   my ($start, $end);
   if ($self->use_shell) {
     my $cmd = join ' ', @cmd;
-    my $tbase = Time::HiRes::time();
-    while ( ($start = Time::HiRes::time()) <= $tbase+1.e-15 ) {} # wait for clock tick. See discussion in Benchmark.pm comments
+    $start = clock_gettime(CLOCK_MONOTONIC);
     system($cmd);
-    $end = Time::HiRes::time();
+    $end = clock_gettime(CLOCK_MONOTONIC);
   }
   else {
     my $cmd = $cmd[0];
-    my $tbase = Time::HiRes::time();
-    while ( ($start = Time::HiRes::time()) <= $tbase+1.e-15 ) {} # wait for clock tick. See discussion in Benchmark.pm comments
+    $start = clock_gettime(CLOCK_MONOTONIC);
     system({$cmd} @cmd);
-    $end = Time::HiRes::time();
+    $end = clock_gettime(CLOCK_MONOTONIC);
   }
 
   my $duration = $end-$start;

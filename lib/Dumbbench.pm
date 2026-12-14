@@ -38,7 +38,7 @@ sub new {
       target_abs_precision => 0,
       initial_runs         => 20,
       max_iterations       => 10000,
-      variability_measure  => 'mad',
+      variability_measure  => 'mad_dev',
       instances            => [],
       started              => 0,
       outlier_rejection    => 3,
@@ -342,8 +342,8 @@ the resulting uncertainty and goes through some pain to discard bad runs and sub
 overhead from the timings. The reported timing includes an uncertainty, so that multiple
 benchmarks can more easily be compared.
 
-Please note that C<Dumbbench> works entirely with wallclock time as reported by
-C<Time::HiRes>' C<time()> function.
+Please note that C<Dumbbench> works with monotonic wallclock time as reported by
+C<Time::HiRes>'s C<clock_gettime(CLOCK_MONOTONIC)> function.
 
 =head1 METHODS
 
@@ -355,13 +355,13 @@ accessors for all named arguments of the constructor
 
 Constructor that takes the following arguments (with defaults):
 
-  verbosity            => 0,     # 0, 1, or 2
-  target_rel_precision => 0.05,  # 5% target precision
-  target_abs_precision => 0,     # no target absolute precision (in s)
-  intial_runs          => 20,    # no. of guaranteed initial runs
-  max_iterations       => 10000, # hard max. no of iterations
-  variability_measure  => 'mad', # method for calculating uncertainty
-  outlier_rejection    => 3,     # no. of "sigma"s for the outlier rejection
+  verbosity            => 0,         # 0, 1, or 2
+  target_rel_precision => 0.05,      # 5% target precision
+  target_abs_precision => 0,         # no target absolute precision (in s)
+  initial_runs         => 20,        # no. of guaranteed initial runs
+  max_iterations       => 10000,     # hard max. no of iterations
+  variability_measure  => 'mad_dev', # method for calculating uncertainty
+  outlier_rejection    => 3,         # no. of "sigma"s for the outlier rejection
 
 C<variability_measure> and C<outlier_rejection> probably make sense
 after reading C<HOW IT WORKS> below. Setting C<outlier_rejection> to 0

@@ -218,10 +218,10 @@ if ($DataTable) {
   require List::Util;
   my $max = List::Util::max( map { $#$_ } @timings );
 
-  say { $fh } join "\t", map { sprintf q("%s"), $_->name } $bench->instances;
+  print { $fh } join("\t", map { sprintf q("%s"), $_->name } $bench->instances), "\n";
   foreach my $i ( 0 .. $max ) {
     no warnings 'uninitialized';
-    say { $fh } join "\t", map { $_->[$i] } @timings;
+    print { $fh } join("\t", map { $_->[$i] } @timings), "\n";
   }
   # stuff here to run R to make a plot?
 }

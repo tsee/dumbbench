@@ -116,3 +116,20 @@ sub filter_outliers {
 
 
 1;
+
+__END__
+
+=head1 NAME
+
+Dumbbench::Stats - Statistical helpers and C/XS diagnostics for Dumbbench
+
+=head1 ALGORITHMS AND REFERENCES
+
+Provides C/XS implementations of Ordinary Least Squares (C<ols_fit>),
+Theil-Sen robust regression (C<theil_sen_fit>), Tukey fence outlier
+classification (C<classify_outliers>), lag-1 autocorrelation
+(C<lag1_autocorr>), Sarle's bimodality check (C<multimodality_check>),
+and tie-corrected Mann-Whitney U (C<mann_whitney_u>). See
+L<Dumbbench/ALGORITHMS AND REFERENCES>.
+
+=cut

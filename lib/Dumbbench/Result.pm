@@ -154,3 +154,19 @@ sub to_hashref {
 }
 
 1;
+
+__END__
+
+=head1 NAME
+
+Dumbbench::Result - Benchmark result with Number::WithError compatibility and rich statistics
+
+=head1 ALGORITHMS AND REFERENCES
+
+C<Dumbbench::Result> subclasses L<Number::WithError> for Gaussian error
+propagation and exposes non-parametric bootstrap/exact confidence intervals,
+Hyndman-Fan Type 7 quantiles, Tukey outlier counts, lag-1 autocorrelation,
+and regression diagnostics. See L<Dumbbench/ALGORITHMS AND REFERENCES> and
+L<Statistics::CaseResampling/ALGORITHMS AND REFERENCES>.
+
+=cut

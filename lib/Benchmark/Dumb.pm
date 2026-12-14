@@ -476,8 +476,8 @@ Optionally calls C<timethese()>, then outputs a comparison chart.  This:
 outputs a chart like:
 
 		 Rate/s Precision/s       a       b
-	a -3.59e+07       6e+06      -- -535.3%
-	b  8.24e+06      220000 -123.0%      --
+	a  2.14e+07       3e+05      --  -42.0%
+	b  3.69e+07       5e+05   +72.4%     --
 
 This chart is sorted from slowest to fastest, and shows the percent speed difference between each pair of tests
 as well as the uncertainties on the rates and the relative speed difference. The uncertainty on a speed difference
@@ -552,6 +552,11 @@ C<timestr($b)> was a function in the original C<Benchmark>
 module and may be called as a function on a C<Benchmark::Dumb>
 object as well. It is available for importing into your
 namespace.
+
+=head1 ALGORITHMS AND REFERENCES
+
+C<Benchmark::Dumb> delegates all timing and statistical analysis to
+L<Dumbbench>. See L<Dumbbench/ALGORITHMS AND REFERENCES>.
 
 =head1 SEE ALSO
 

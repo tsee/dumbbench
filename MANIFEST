@@ -13,6 +13,7 @@ examples/TryPackage.pm
 INSTALL.SKIP
 lib/Benchmark/Dumb.pm
 lib/Dumbbench.pm
+lib/Dumbbench/Baseline.pm
 lib/Dumbbench/BoxPlot.pm
 lib/Dumbbench/CPUFrequencyPinner.pm
 lib/Dumbbench/Instance.pm
@@ -51,6 +52,7 @@ t/100_bdumb.t
 t/110_bdumb_cmpthese.t
 t/120_compare_rope.t
 t/130_reporting.t
+t/140_baselines_cli.t
 t/lib/SyntheticInstance.pm
 xt/at_000_eval_vs_sub.t
 xt/at_000_external_vs_eval.t

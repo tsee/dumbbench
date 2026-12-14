@@ -16,7 +16,7 @@ Or:    $0 [options] --package='Perl-package-with-subs-to-benchmark'
 For a full manual of the underlying module, see
 "perldoc Dumbbench"
 
-Options:
+Basic Options:
  -p=X
  --precision=X     Set the target precision (default: 0.10=10%)
                    Set to 0 to disable.
@@ -48,6 +48,20 @@ Options:
                    frequency scaling. This improves accuracy, but relies
                    on a hardcoded location in the /sys/ filesystem.
                    Use at your own risk.
+
+Advanced / CI Options:
+ --summary         Print modern summary table with CIs, p95, outliers, sparklines.
+ --ascii           Use ASCII sparklines and units in --summary output.
+ --json            Output schema_version=1 JSON report to stdout.
+ --csv             Output CSV summary report to stdout.
+ --save-baseline=F Save JSON baseline to file F.
+ --baseline=F      Compare current run against saved JSON baseline F.
+ --fail-on-regression  Exit with status 2 if --baseline detects a regression.
+ --rope=F          ROPE practical-significance threshold (default: 0.015).
+ --warmup=SEC      Warmup duration in seconds (default: 0.05).
+ --samples=N       Fixed sample budget per benchmark.
+ --interleaved / --no-interleaved  Toggle interleaved block execution.
+ --fork            Run each measurement sample in an isolated child process.
 USAGE
   exit(1);
 }
@@ -68,6 +82,18 @@ our $NoDryRun        = 0;
 our $Package         = undef;
 our $PinFrequency    = 0;
 our @Code;
+our $Summary         = 0;
+our $Ascii           = 0;
+our $JsonOut         = 0;
+our $CsvOut          = 0;
+our $SaveBaseline    = undef;
+our $BaselineFile    = undef;
+our $FailOnReg       = 0;
+our $Rope            = 0.015;
+our $WarmupSec       = 0.05;
+our $Samples         = undef;
+our $Interleaved     = 1;
+our $ForkMode        = 0;
 
 Getopt::Long::Configure('bundling');
 GetOptions(
@@ -88,6 +114,18 @@ GetOptions(
   'package=s'        => \$Package,
   'pin_frequency|pin-frequency'
                      => \$PinFrequency,
+  'summary'          => \$Summary,
+  'ascii'            => \$Ascii,
+  'json'             => \$JsonOut,
+  'csv'              => \$CsvOut,
+  'save-baseline=s'  => \$SaveBaseline,
+  'baseline=s'       => \$BaselineFile,
+  'fail-on-regression' => \$FailOnReg,
+  'rope=f'           => \$Rope,
+  'warmup=f'         => \$WarmupSec,
+  'samples=i'        => \$Samples,
+  'interleaved!'     => \$Interleaved,
+  'fork'             => \$ForkMode,
 );
 
 if ($RawOutput) {
@@ -107,15 +145,23 @@ if ($PlotTimings) {
   });
 }
 
-my $bench = Dumbbench->new(
+my %bench_opts = (
   verbosity            => $V,
   target_rel_precision => $RelPrecision,
   target_abs_precision => $AbsPrecision,
   initial_runs         => $InitialTimings,
   max_iterations       => $MaxIter,
-  variability_measure  => ($UseStdDeviation ? 'std_dev' : 'mad_dev' ),
   subtract_dry_run     => !$NoDryRun,
+  float                => $FloatOutput,
+  rope_threshold       => $Rope,
+  warmup_seconds       => $WarmupSec,
+  interleaved          => $Interleaved,
+  isolation            => ($ForkMode ? 'fork' : 'in_process'),
 );
+$bench_opts{variability_measure} = 'std_dev' if $UseStdDeviation;
+$bench_opts{samples}             = $Samples if defined $Samples;
+
+my $bench = Dumbbench->new(%bench_opts);
 
 if (@CMD) {
   $bench->add_instances(
@@ -182,7 +228,33 @@ SCOPE: {
 
 }
 
-$bench->report($RawOutput, { float => $FloatOutput } );
+if ($SaveBaseline) {
+  $bench->save_baseline($SaveBaseline);
+}
+
+my $exit_code = 0;
+if ($JsonOut) {
+  print $bench->to_json;
+}
+elsif ($CsvOut) {
+  print $bench->to_csv;
+}
+elsif ($Summary) {
+  print $bench->summary_table({ ascii => $Ascii, float => $FloatOutput });
+}
+else {
+  $bench->report($RawOutput, { float => $FloatOutput } );
+}
+
+if ($BaselineFile) {
+  my $diff = $bench->compare_to_baseline($BaselineFile);
+  if ($diff->{summary_text} && !$JsonOut && !$CsvOut) {
+    print "\nBaseline comparison ($BaselineFile):\n" . $diff->{summary_text} . "\n";
+  }
+  if ($FailOnReg && $diff->{has_regression}) {
+    $exit_code = 2;
+  }
+}
 
 if ($PlotTimings) {
   my @src = (
@@ -225,4 +297,6 @@ if ($DataTable) {
   }
   # stuff here to run R to make a plot?
 }
+
+exit($exit_code);
 

@@ -1,5 +1,21 @@
 Revision history for Perl module Dumbbench
 
+0.600 2026-12-14T13:45:00Z
+	* Upgrade Dumbbench to C/XS with native monotonic clock, call_sv()
+	  timing loop, and black_box() sink.
+	* Add C/XS diagnostics (OLS/Theil-Sen regression, Tukey outlier
+	  classification, lag-1 autocorrelation, multimodality check, and
+	  tie-corrected Mann-Whitney U).
+	* Add Dumbbench::Result v2 (Number::WithError compatible), explicit
+	  warmup, calibrated fixed-N batching, interleaved blocks, two-stage
+	  stopping, and optional fork isolation.
+	* Add paired/unpaired A/B comparison with ROPE verdict, zero-dependency
+	  terminal tables/sparklines (soft-deprecating SOOT), JSON/CSV baselines
+	  (schema_version 1), and ALGORITHMS AND REFERENCES POD.
+	* Fix negative rates on fast subs (#3), float constructor option (#2),
+	  Cmd::single_dry_run CLOCK_MONOTONIC, PerlEval::doeval loop bug, and
+	  bin/dumbbench Perl 5.8.5 compatibility.
+
 0.505 2024-10-15T17:43:05Z
 	* fix a Pod problem
 	* no other changes 

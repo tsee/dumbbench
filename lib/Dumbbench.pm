@@ -612,6 +612,30 @@ sub summary_table {
   return Dumbbench::Report::summary_table($self, $opts);
 }
 
+sub to_json {
+  my ($self) = @_;
+  require Dumbbench::Baseline;
+  return Dumbbench::Baseline::to_json($self);
+}
+
+sub to_csv {
+  my ($self) = @_;
+  require Dumbbench::Baseline;
+  return Dumbbench::Baseline::to_csv($self);
+}
+
+sub save_baseline {
+  my ($self, $path) = @_;
+  require Dumbbench::Baseline;
+  return Dumbbench::Baseline::save_baseline($self, $path);
+}
+
+sub compare_to_baseline {
+  my ($self, $baseline_or_path, $opts) = @_;
+  require Dumbbench::Baseline;
+  return Dumbbench::Baseline::diff_baseline($self, $baseline_or_path, $opts);
+}
+
 sub report {
   my ( $self, $raw, $options ) = @_;
   $options ||= {};
@@ -1019,6 +1043,46 @@ that not everybody is willing to go through such contortions to arrive
 at a reliable conclusion, but everybody loves benchmarking. So let's at least
 get the basics right.  Do not compare raw timings of meaningless benchmarks but
 robust estimates of the run time of meaningless benchmarks instead.
+
+=head1 ALGORITHMS AND REFERENCES
+
+=over 4
+
+=item *
+
+B<Monotonic Timing and XS Call Loop:> Uses native C monotonic clocks
+(C<CLOCK_MONOTONIC>, C<QueryPerformanceCounter>, or C<mach_absolute_time>)
+and a C<call_sv(G_DISCARD | G_NOARGS)> XS loop with explicit warmup and
+C<black_box()> dead-code-elimination sink.
+
+=item *
+
+B<Calibrated Batching and Linearity Verification:> Batch size C<N> is
+calibrated above timer resolution and verified across multiple batch sizes
+via robust Theil-Sen and OLS regression (checking both C<R^2> and
+per-iteration residuals). See Kalibera, T. & Jones, R. (2013), "Rigorous
+Benchmarking in Reasonable Time", I<ISMM '13>, 63-74; Theil, H. (1950),
+I<Indagationes Mathematicae>, 12, 85-91; Sen, P. K. (1968), I<JASA>,
+63(324), 1379-1389.
+
+=item *
+
+B<Confidence Intervals, Paired Comparisons, and ROPE:> Uses exact binomial
+intervals for medians, BCa/percentile bootstrap for means/trimmed means and
+paired/unpaired A/B comparisons, tie-corrected Mann-Whitney U tests, and a
+Region of Practical Equivalence (ROPE) noise threshold. See Efron, B. (1987),
+I<JASA>, 82(397), 171-185; Efron, B. & Tibshirani, R. J. (1993), I<An
+Introduction to the Bootstrap>; Mann, H. B. & Whitney, D. R. (1947), I<Annals
+of Mathematical Statistics>, 18(1), 50-60.
+
+=item *
+
+B<Diagnostics:> Tukey fences (C<1.5*IQR> / C<3.0*IQR>) classify mild and
+severe outliers; lag-1 autocorrelation detects thermal throttling or drift;
+Sarle's bimodality coefficient flags multimodal regimes. See Tukey, J. W.
+(1977), I<Exploratory Data Analysis>.
+
+=back
 
 =head1 SEE ALSO
 

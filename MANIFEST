@@ -32,7 +32,13 @@ simulator/lib/Dumbbench/Sim/Config.pm
 simulator/simulate_benchmark.pl
 t/000_load.t
 t/010_stats.t
+t/020_result.t
+t/030_dumbbench_core.t
+t/040_instances.t
+t/050_cli.t
 t/100_bdumb.t
+t/110_bdumb_cmpthese.t
+t/lib/SyntheticInstance.pm
 xt/at_000_eval_vs_sub.t
 xt/at_000_external_vs_eval.t
 xt/changes.t

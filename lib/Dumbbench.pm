@@ -4,7 +4,15 @@ use warnings;
 use Carp ();
 use Time::HiRes ();
 
-our $VERSION = '0.506';
+our $VERSION = '0.600';
+
+require Exporter;
+our @ISA = qw(Exporter);
+our @EXPORT = ();
+our @EXPORT_OK = qw(black_box);
+
+require XSLoader;
+XSLoader::load('Dumbbench', $VERSION);
 
 require Dumbbench::Result;
 require Dumbbench::Stats;

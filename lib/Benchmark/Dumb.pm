@@ -13,7 +13,7 @@ our @CARP_NOT = qw(
   Dumbbench::Result
 );
 
-our $VERSION = '0.506';
+our $VERSION = '0.600';
 
 require Exporter;
 

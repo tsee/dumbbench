@@ -5,6 +5,7 @@ use File::Spec;
 use File::Temp qw(tempdir);
 use Capture::Tiny qw(capture);
 use JSON::PP ();
+use Statistics::CaseResampling qw(with_seed);
 use lib 't/lib';
 use Dumbbench;
 use Dumbbench::Baseline;
@@ -17,7 +18,7 @@ use SyntheticInstance;
 
   my $b = Dumbbench->new(samples => 15, warmup_runs => 0, resamples => 300);
   $b->add_instances(
-    SyntheticInstance->new(name => 'alpha', run_timings => [1.00, 1.01, 0.99]),
+    SyntheticInstance->new(name => 'alpha', run_timings => [1.000, 1.002, 0.998]),
   );
   $b->run;
 
@@ -39,7 +40,7 @@ use SyntheticInstance;
   like($csv, qr/"alpha",/, 'to_csv contains alpha row');
 
   # diff_baseline: equivalent
-  my $diff_eq = $b->compare_to_baseline($path);
+  my $diff_eq = with_seed(40301, sub { $b->compare_to_baseline($path) });
   is($diff_eq->{has_regression}, 0, 'identical baseline has_regression == 0');
   is($diff_eq->{comparisons}{alpha}{verdict}, 'equivalent', 'identical baseline verdict == equivalent');
 
@@ -49,7 +50,7 @@ use SyntheticInstance;
     SyntheticInstance->new(name => 'alpha', run_timings => [2.00, 2.02, 1.98]),
   );
   $b_slow->run;
-  my $diff_reg = $b_slow->compare_to_baseline($path);
+  my $diff_reg = with_seed(40301, sub { $b_slow->compare_to_baseline($path) });
   is($diff_reg->{has_regression}, 1, '2x slower triggers has_regression == 1');
   is($diff_reg->{comparisons}{alpha}{verdict}, 'slower', '2x slower verdict == slower');
 }

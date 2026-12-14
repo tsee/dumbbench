@@ -121,7 +121,7 @@ jobs:
 
       - name: Configure, build, and test (32-bit)
         run: |
-          docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${{ github.workspace }}:/work" -w /work i386/perl:5.38 \
+          docker run --rm --network=host -e DEBIAN_FRONTEND=noninteractive -v "${{ github.workspace }}:/work" -w /work i386/perl:5.38 \
             bash -c '
               set -e
               apt-get update -qq

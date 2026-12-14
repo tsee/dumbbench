@@ -173,19 +173,104 @@ sub summary_table {
   return $out;
 }
 
-sub print_summary {
-  my ($bench, $opts, $fh) = @_;
+sub _print_utf8_safe {
+  my ($fh, $text) = @_;
   $fh ||= \*STDOUT;
-  my $tbl = summary_table($bench, $opts);
-  if (utf8::is_utf8($tbl)) {
+  if ($text =~ /[^\x00-\x7f]/) {
     my $has_utf8_layer = eval { grep { /utf8|encoding/i } PerlIO::get_layers($fh) };
     if (!$has_utf8_layer) {
       require Encode;
-      print {$fh} Encode::encode('UTF-8', $tbl);
+      print {$fh} Encode::encode('UTF-8', $text);
       return;
     }
   }
-  print {$fh} $tbl;
+  print {$fh} $text;
+}
+
+sub print_summary {
+  my ($bench, $opts, $fh) = @_;
+  _print_utf8_safe($fh, summary_table($bench, $opts));
+}
+
+sub _md_escape {
+  my ($s) = @_;
+  $s = '' unless defined $s;
+  $s =~ s/\|/\\|/g;
+  return $s;
+}
+
+sub markdown_table {
+  my ($bench, $opts) = @_;
+  $opts ||= {};
+  my $ascii = detect_ascii($opts);
+  my @instances = $bench->instances;
+  return '' unless @instances;
+
+  my @rows;
+  my @warnings;
+  for my $inst (@instances) {
+    my $res = $inst->result;
+    next unless $res;
+    my $name = _md_escape(defined($inst->name) ? $inst->name : '(unnamed)');
+    my $ci   = $res->ci;
+    my $q    = $res->quantiles;
+    my $outl = $res->outliers;
+    my $n    = $res->sample_count || 0;
+
+    my $est_s = format_duration($ci->{estimate}, { %$opts, ascii => $ascii });
+    my $ci_s  = sprintf('[%s, %s]',
+      format_duration($ci->{ci_low},  { %$opts, ascii => $ascii }),
+      format_duration($ci->{ci_high}, { %$opts, ascii => $ascii }),
+    );
+    my $p95_s = defined($q->{p95})
+      ? format_duration($q->{p95}, { %$opts, ascii => $ascii })
+      : '-';
+    my $out_s = ($outl && defined($outl->{total_outliers}))
+      ? sprintf('%d/%d', $outl->{total_outliers}, $n)
+      : '0/' . $n;
+
+    push @rows, [$name, $est_s, $ci_s, $p95_s, $out_s];
+    for my $w (@{$res->warnings}) {
+      push @warnings, "$name: Warning: $w";
+    }
+  }
+
+  my $out = "| Name | Estimate | 95% CI | p95 | Outliers |\n";
+  $out   .= "| :--- | ---: | ---: | ---: | ---: |\n";
+  for my $r (@rows) {
+    $out .= '| ' . join(' | ', @$r) . " |\n";
+  }
+
+  if (@instances >= 2 && $bench->can('compare')) {
+    my $base = $instances[0];
+    if ($base->result) {
+      my $bname = _md_escape(defined($base->name) ? $base->name : 'baseline');
+      $out .= "\n**Comparisons vs $bname:**\n\n";
+      for my $i (1 .. $#instances) {
+        next unless $instances[$i]->result;
+        my $cmp = $bench->compare($base, $instances[$i], $opts);
+        $out .= '- ' . $cmp->{summary_text} . "\n";
+      }
+    }
+  }
+
+  if (!$opts->{no_env_warnings} && $bench->can('environment_warnings')) {
+    for my $w (@{$bench->environment_warnings($opts)}) {
+      push @warnings, "Environment: Warning: $w";
+    }
+  }
+
+  if (@warnings) {
+    $out .= "\n**Warnings:**\n\n";
+    $out .= "- $_\n" for @warnings;
+  }
+
+  return $out;
+}
+
+sub print_markdown {
+  my ($bench, $opts, $fh) = @_;
+  _print_utf8_safe($fh, markdown_table($bench, $opts));
 }
 
 1;

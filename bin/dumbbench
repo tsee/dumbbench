@@ -38,6 +38,9 @@ Basic Options:
                    measure of variability.
  --code='code'     Benchmarks Perl code (can be specified multiple times
                    for multiple benchmarks)
+ --cmd='command'   Benchmarks an external shell command (repeatable)
+ -n=NAME
+ --name=NAME       Assign a custom label to the next --cmd, --code, or command
  --package='package' Perl package of subroutines to benchmark. The
                    package must define get_subs_to_benchmark() that
                    returns a list of subroutine names to benchmark
@@ -51,7 +54,8 @@ Basic Options:
 
 Advanced / CI Options:
  --summary         Print modern summary table with CIs, p95, outliers, sparklines.
- --ascii           Use ASCII sparklines and units in --summary output.
+ --markdown        Print GitHub Flavored Markdown summary table to stdout.
+ --ascii           Use ASCII sparklines and units in --summary/--markdown output.
  --json            Output schema_version=1 JSON report to stdout.
  --csv             Output CSV summary report to stdout.
  --save-baseline=F Save JSON baseline to file F.
@@ -83,7 +87,10 @@ our $NoDryRun        = 0;
 our $Package         = undef;
 our $PinFrequency    = 0;
 our @Code;
+our @Cmds;
+our @Names;
 our $Summary         = 0;
+our $MarkdownOut     = 0;
 our $Ascii           = 0;
 our $JsonOut         = 0;
 our $CsvOut          = 0;
@@ -111,12 +118,15 @@ GetOptions(
   'plot_timings'     => \$PlotTimings,
   't|table=s'        => \$DataTable,
   'code=s'           => \@Code,
+  'cmd=s'            => \@Cmds,
+  'n|name=s'         => \@Names,
   'd|dryrun|dry-run|dry_run=s' => \$DryRunCmd,
   'no_dry_run|nodryrun|no-dry-run' => \$NoDryRun,
   'package=s'        => \$Package,
   'pin_frequency|pin-frequency'
                      => \$PinFrequency,
   'summary'          => \$Summary,
+  'markdown'         => \$MarkdownOut,
   'ascii'            => \$Ascii,
   'json'             => \$JsonOut,
   'csv'              => \$CsvOut,
@@ -135,7 +145,7 @@ if ($RawOutput) {
   $V = 0;
 }
 
-usage() if not @Code and not @ARGV and not $Package;
+usage() if not @Code and not @ARGV and not @Cmds and not $Package;
 
 my @CMD = @ARGV;
 
@@ -168,9 +178,10 @@ $bench_opts{subtract_dry_run}    = 0 if $NoDryRun;
 my $bench = Dumbbench->new(%bench_opts);
 
 if (@CMD) {
+  my $lbl = @Names ? shift(@Names) : 'cmd';
   $bench->add_instances(
     Dumbbench::Instance::Cmd->new(
-      name    => 'cmd',
+      name    => $lbl,
       (
         defined $DryRunCmd
         ? (dry_run_command => $DryRunCmd, use_shell => 1, command => join(" ", @CMD))
@@ -180,13 +191,30 @@ if (@CMD) {
   );
 }
 
+if (@Cmds) {
+  my $i = 0;
+  for my $c (@Cmds) {
+    $i++;
+    my $lbl = @Names ? shift(@Names) : ('cmd' . $i);
+    $bench->add_instances(
+      Dumbbench::Instance::Cmd->new(
+        name      => $lbl,
+        use_shell => 1,
+        command   => $c,
+        (defined $DryRunCmd ? (dry_run_command => $DryRunCmd) : ()),
+      ),
+    );
+  }
+}
+
 if (@Code) {
   my $i = 0;
   $bench->add_instances(
     map {
       $i++;
+      my $lbl = @Names ? shift(@Names) : ('code' . $i);
       Dumbbench::Instance::PerlEval->new(
-        name => 'code' . $i,
+        name => $lbl,
         code => $Code[$i-1],
         (defined $DryRunCmd ? (dry_run_code => $DryRunCmd) : ()),
       ),
@@ -243,6 +271,10 @@ if ($JsonOut) {
 }
 elsif ($CsvOut) {
   print $bench->to_csv;
+}
+elsif ($MarkdownOut) {
+  require Dumbbench::Report;
+  Dumbbench::Report::print_markdown($bench, { ascii => $Ascii, float => $FloatOutput });
 }
 elsif ($Summary) {
   require Dumbbench::Report;

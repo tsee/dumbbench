@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 21;
+use Test::More tests => 27;
 use Capture::Tiny qw(capture);
 use Statistics::CaseResampling qw(with_seed);
 use lib 't/lib';
@@ -70,5 +70,24 @@ use SyntheticInstance;
     $bo->run;
     my ($o_out, $o_err) = capture { $bo->report() };
     like($o_out, qr/spiky: Ran 20 iterations \(4 outliers\)\./, 'legacy report() displays Tukey outlier count in v2 mode');
+  }
+
+  # markdown_table() and UTF-8 print_markdown()
+  {
+    my $md = with_seed(40201, sub { $b->markdown_table({ ascii => 1 }) });
+    like($md, qr/\A\| Name \| Estimate \| 95% CI \| p95 \| Outliers \|\n\| :--- \| ---: \| ---: \| ---: \| ---: \|\n/, 'markdown_table has GFM pipe header and alignment row');
+    like($md, qr/^\| fast \|/m, 'markdown_table includes fast row');
+    like($md, qr/\*\*Comparisons vs fast:\*\*\n\n- slow vs fast:/, 'markdown_table includes comparison bullet');
+
+    local $ENV{LC_ALL} = 'en_US.UTF-8';
+    my $bu = Dumbbench->new(samples => 12, warmup_runs => 0, subtract_dry_run => 0, resamples => 200);
+    $bu->add_instances(SyntheticInstance->new(name => 'micro', run_timings => [1.0e-5, 1.1e-5, 0.9e-5]));
+    $bu->run;
+    my ($m_out, $m_err) = with_seed(40201, sub { capture { Dumbbench::Report::print_markdown($bu, { ascii => 0 }) } });
+    unlike($m_err, qr/Wide character/, 'UTF-8 print_markdown emits no Wide character warning');
+    like($m_out, qr/\| Name \| Estimate \|/, 'UTF-8 print_markdown prints table');
+    require Encode;
+    my $decoded = eval { Encode::decode('UTF-8', $m_out, Encode::FB_CROAK()) };
+    like($decoded, qr/(?:\x{00b5}s|\bus\b)/, 'UTF-8 print_markdown encodes microsecond unit cleanly');
   }
 }

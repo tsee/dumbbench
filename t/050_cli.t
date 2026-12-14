@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 21;
+use Test::More tests => 30;
 use File::Spec;
 use File::Temp qw(tempdir);
 use Capture::Tiny qw(capture);
@@ -104,4 +104,41 @@ EOF
   my ($rc_dr, $out_dr, $err_dr) = run_cli('--code=$x = 1 + 1', '--dry-run=', '--samples=8', '--warmup=0');
   is($rc_dr, 0, 'CLI --code with explicit --dry-run exits 0');
   like($out_dr, qr/Rounded run time per iteration/, 'CLI --code with explicit --dry-run produces timing output');
+}
+
+# 10. --name labels on --code and --summary
+{
+  my ($rc, $out, $err) = run_cli(
+    '--name=alpha', '--code=$x = 1 + 1',
+    '--name=beta',  '--code=$x = 2 * 3',
+    '--samples=6', '--warmup=0', '--summary', '--ascii'
+  );
+  is($rc, 0, 'CLI --name with --code --summary exits 0');
+  like($out, qr/\balpha\b/, 'CLI --name sets first label');
+  like($out, qr/\bbeta\b/, 'CLI --name sets second label');
+  like($out, qr/Comparisons vs alpha:/, 'CLI comparison uses custom baseline label');
+}
+
+# 11. Multiple --cmd benchmarks with --name
+{
+  my ($rc, $out, $err) = run_cli(
+    '--name=first_cmd',  "--cmd=$^X -e 1",
+    '--name=second_cmd', "--cmd=$^X -e 1",
+    '--samples=5', '--warmup=0', '--no-dry-run', '--summary', '--ascii'
+  );
+  is($rc, 0, 'CLI multiple --cmd exits 0');
+  like($out, qr/first_cmd.*second_cmd/s, 'CLI multiple --cmd uses assigned names');
+}
+
+# 12. --markdown output under UTF-8 locale
+{
+  local $ENV{LC_ALL} = 'en_US.UTF-8';
+  my ($rc, $out, $err) = run_cli(
+    '--name=fast', '--code=$x = 1 + 1',
+    '--name=slow', '--code=my $y = 1 + 1',
+    '--samples=6', '--warmup=0', '--markdown'
+  );
+  is($rc, 0, 'CLI --markdown exits 0');
+  like($out, qr/\A\| Name \| Estimate \| 95% CI \| p95 \| Outliers \|/, 'CLI --markdown outputs GFM table');
+  unlike($err, qr/Wide character/, 'CLI --markdown emits no Wide character warning');
 }

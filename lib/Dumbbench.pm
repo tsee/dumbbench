@@ -617,6 +617,12 @@ sub summary_table {
   return Dumbbench::Report::summary_table($self, $opts);
 }
 
+sub markdown_table {
+  my ($self, $opts) = @_;
+  require Dumbbench::Report;
+  return Dumbbench::Report::markdown_table($self, $opts);
+}
+
 sub cpu_governor_info {
   my ($self, $opts) = @_;
   $opts ||= {};

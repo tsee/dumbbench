@@ -330,4 +330,31 @@ turbo/boost settings via C<inspect(\%opts)>, as well as the legacy
 C<sudo>-based frequency pinner interface (C<new>, C<set_min_frequencies>,
 C<set_max_frequencies>, C<reset_frequencies>).
 
+=head1 METHODS
+
+=over 4
+
+=item B<inspect(\%opts)>
+
+Read-only, non-destructive sysfs inspection (no C<sudo> required). Accepts an
+optional C<base_path> (default C</sys/devices/system/cpu>) and returns a
+hashref with keys: C<supported>, C<ncpus>, C<driver>, C<governor>,
+C<governors>, C<epp>, C<turbo_enabled>, C<boost_source>, C<pstate_status>,
+C<min_freq_khz>, C<max_freq_khz>, C<frequencies_pinned>, and C<warnings>.
+
+=item B<supported()> / B<new()> / B<ncpus()>
+
+Legacy pinner availability, constructor, and CPU count.
+
+=item B<min_frequencies()> / B<max_frequencies()> / B<set_min_frequencies($khz)> / B<set_max_frequencies($khz)> / B<reset_frequencies()>
+
+Legacy C<sudo>-based frequency pinning helpers (automatically reset on
+C<DESTROY>).
+
+=back
+
+=head1 SEE ALSO
+
+L<Dumbbench>, L<Dumbbench::Baseline>
+
 =cut

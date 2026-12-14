@@ -274,3 +274,84 @@ sub print_markdown {
 }
 
 1;
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+Dumbbench::Report - Terminal summary tables, sparklines, and Markdown reports
+
+=head1 SYNOPSIS
+
+  use Dumbbench;
+  use Dumbbench::Report;
+
+  my $bench = Dumbbench->new(samples => 50);
+  # ... add instances and $bench->run ...
+
+  Dumbbench::Report::print_summary($bench);
+  Dumbbench::Report::print_markdown($bench, { ascii => 1 });
+
+=head1 DESCRIPTION
+
+Provides zero-dependency terminal and Markdown reporting for L<Dumbbench>,
+including UTF-8/ASCII sparkline distributions, adaptive duration formatting,
+pairwise comparison summaries, and conditional diagnostic/environment warnings.
+
+=head1 FUNCTIONS
+
+=over 4
+
+=item B<summary_table($bench, \%opts)>
+
+Returns a formatted terminal table string with C<Estimate>, C<95% CI>, C<p95>,
+C<Outliers>, C<Distribution> sparkline, pairwise comparisons (for 2+ instances),
+and conditional warnings.
+
+=item B<print_summary($bench, \%opts, [$fh])>
+
+Prints C<summary_table()> to C<$fh> (default C<STDOUT>), UTF-8 encoding
+non-ASCII output only if C<$fh> lacks a UTF-8/encoding PerlIO layer.
+
+=item B<markdown_table($bench, \%opts)>
+
+Returns a GitHub Flavored Markdown pipe table plus comparison and warning
+sections.
+
+=item B<print_markdown($bench, \%opts, [$fh])>
+
+Prints C<markdown_table()> using the same UTF-8-safe filehandle logic.
+
+=item B<sparkline(\@samples, \%opts)>
+
+Renders a compact Unicode (or ASCII when C<< ascii => 1 >>) histogram
+sparkline across C<bins> (default C<16>).
+
+=item B<format_duration($seconds, \%opts)>
+
+Formats durations cleanly as C<ns>, C<µs>/C<us>, C<ms>, or C<s> (or fixed
+decimals when C<< float => 1 >>).
+
+=item B<detect_ascii(\%opts)>
+
+Returns true when C<< ascii => 1 >>, on C<MSWin32>, or when locale environment
+variables do not indicate UTF-8.
+
+=back
+
+Options accepted by reporting functions include C<ascii>, C<float>,
+C<no_env_warnings>, and C<bins>.
+
+=head1 ALGORITHMS AND REFERENCES
+
+Uses equal-width histogram binning for sparklines and surfaces exact/bootstrap
+confidence intervals, Tukey outlier counts, and ROPE comparison summaries
+computed by L<Dumbbench> and L<Statistics::CaseResampling>.
+
+=head1 SEE ALSO
+
+L<Dumbbench>, L<Dumbbench::Result>, L<Dumbbench::Baseline>
+
+=cut

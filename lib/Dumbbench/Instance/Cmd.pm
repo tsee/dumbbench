@@ -69,6 +69,11 @@ Returns the command that was set on object construction.
 
 Returns the command that was set for dry-runs on object construction.
 
+=head2 use_shell
+
+Accessor controlling whether C<command> is executed through the system shell
+(C<1>) or directly via C<< system({$cmd} @cmd) >> (default C<0>).
+
 =cut
 
 

@@ -80,6 +80,12 @@ Returns the code string that was set during construction.
 
 Returns the dry-run code string that was set during construction.
 
+=head2 run_batch($n, $dry) / calibrate_batch(\%opts)
+
+Executes C<$n> C<eval> iterations in a single timed batch or calibrates the
+minimum batch size and verifies linear scaling via
+L<Dumbbench::Stats/theil_sen_fit>.
+
 =cut
 
 # Note: We don't need to override clone() since we don't have composite attributes

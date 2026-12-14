@@ -373,8 +373,14 @@ of your result, it's quite useless.
 B<This usage is not supported by C<Benchmark::Dumb>!>
 
 Instead, if you pass a positive floating point number as C<$count>,
-the fractional part of the number willbe interpreted as the target
+the fractional part of the number will be interpreted as the target
 I<relative precision> that you expect from the result.
+
+Note that C<Benchmark::Dumb> uses L<Dumbbench> 0.600+ under the hood
+(including calibrated batching, native monotonic clocks, and
+C<< interleaved => 1 >> execution in C<timethese>/C<cmpthese>). For ROPE
+significance verdicts, terminal/Markdown summary tables, and JSON/CSV baselines,
+use L<Dumbbench> directly.
 
 Finally, supplying a C<0> as C<$count> means that C<Dumbbench> will
 be invoked with the default settings. This is good enough for most cases.

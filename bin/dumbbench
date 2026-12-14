@@ -10,17 +10,17 @@ sub usage {
 
   print <<USAGE;
 Usage: $0 [options] -- command with arguments
-Or:    $0 [options] --code='Perl-code-to-benchmark'
+Or:    $0 [options] [--name=LABEL] --cmd='command' [--cmd='command2' ...]
+Or:    $0 [options] [--name=LABEL] --code='Perl-code-to-benchmark'
 Or:    $0 [options] --package='Perl-package-with-subs-to-benchmark'
 
-For a full manual of the underlying module, see
-"perldoc Dumbbench"
+For a full manual, see "perldoc dumbbench" or "perldoc Dumbbench".
 
 Basic Options:
  -p=X
  --precision=X     Set the target precision (default: 0.10=10%)
                    Set to 0 to disable.
- -a=x
+ -a=X
  --absprecision=X  Set the target absolute precision (default: 0)
                    Set to 0 to disable.
  -v|--verbose      Increase verbosity. Increases up to three times.
@@ -44,7 +44,7 @@ Basic Options:
  --package='package' Perl package of subroutines to benchmark. The
                    package must define get_subs_to_benchmark() that
                    returns a list of subroutine names to benchmark
- --t|table=X       Output timings as a data table suitable for R. Each
+ -t=X|--table=X    Output timings as a data table suitable for R. Each
                    column of timings is headed by the code name.
  --pin-frequency   Advanced option (Linux only): Attempt to use 'sudo'
                    to pin the CPU frequency on CPUs that can do dynamic
@@ -64,7 +64,7 @@ Advanced / CI Options:
  --rope=F          ROPE practical-significance threshold (default: 0.015).
  --warmup=SEC      Warmup duration in seconds (default: 0.2).
  --samples=N       Fixed sample budget per benchmark.
- --interleaved / --no-interleaved  Toggle interleaved block execution.
+ --interleaved / --no-interleaved  Toggle interleaved block execution (default: on).
  --fork            Run each measurement sample in an isolated child process.
  --check-governor / --no-check-governor  Warn on non-performance CPU governor/turbo (default: on).
 USAGE
@@ -342,4 +342,81 @@ if ($DataTable) {
 }
 
 exit($exit_code);
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+dumbbench - Reliable command and Perl benchmarking from the command line
+
+=head1 SYNOPSIS
+
+  # Benchmark an external command
+  dumbbench -p 0.01 -- perl -e '1+1'
+
+  # Compare two Perl snippets with custom labels and terminal summary table
+  dumbbench --summary --name=index --code='index("abcdef", "de")' \
+                      --name=regex --code='"abcdef" =~ /de/'
+
+  # Compare two shell commands and output GitHub Flavored Markdown
+  dumbbench --markdown --name=grep --cmd='grep -q foo file' \
+                       --name=rg   --cmd='rg -q foo file'
+
+  # Save and enforce a CI regression baseline
+  dumbbench --samples=50 --code='work()' --save-baseline=base.json
+  dumbbench --samples=50 --code='work()' --baseline=base.json --fail-on-regression
+
+=head1 DESCRIPTION
+
+C<dumbbench> is the command-line frontend to L<Dumbbench>. It runs warmup,
+calibrates batching (for in-process Perl code), interleaves multiple targets,
+computes non-parametric confidence intervals, and prints either the traditional
+report, a terminal summary table (C<--summary>), GitHub Flavored Markdown
+(C<--markdown>), JSON (C<--json>), or CSV (C<--csv>).
+
+=head1 OPTIONS
+
+Run C<dumbbench --help> for the full option summary. Key modes include:
+
+=over 4
+
+=item B<--code=CODE> / B<--cmd=CMD> / B<--package=PKG> / B<-- COMMAND>
+
+Benchmark one or more Perl snippets, shell commands, subroutines from a package
+defining C<get_subs_to_benchmark()>, or a positional command after C<-->.
+
+=item B<-n=NAME>, B<--name=NAME>
+
+Assign a custom label to the next positional command, C<--cmd>, or C<--code>.
+
+=item B<--summary>, B<--markdown>, B<--json>, B<--csv>, B<--raw>
+
+Select the output format. Use C<--ascii> to force ASCII units/sparklines.
+
+=item B<--save-baseline=FILE>, B<--baseline=FILE>, B<--fail-on-regression>
+
+Save a C<schema_version = 1> JSON baseline or compare the current run against a
+saved baseline using ROPE practical significance (C<--rope=F>, default C<0.015>).
+
+=item B<--warmup=SEC>, B<--samples=N>, B<--interleaved>, B<--fork>, B<--check-governor>
+
+Control warmup duration, fixed sample budget, interleaved block execution,
+per-sample child-process C<fork()> isolation, and read-only Linux CPU governor
+diagnostics.
+
+=back
+
+=head1 EXIT STATUS
+
+Exits C<0> on success, C<1> on usage/argument errors, and C<2> when
+C<--baseline> + C<--fail-on-regression> detects a statistically and practically
+significant regression.
+
+=head1 SEE ALSO
+
+L<Dumbbench>, L<Dumbbench::Report>, L<Dumbbench::Baseline>
+
+=cut
 

@@ -76,11 +76,21 @@ unless you want to strip out some particular overhead.
 
 =head2 code
 
-Returns the code string that was set during construction.
+Returns the subroutine reference that was set during construction.
 
 =head2 dry_run_code
 
-Returns the dry-run code string that was set during construction.
+Returns the dry-run subroutine reference that was set during construction.
+
+=head2 use_xs_loop
+
+Accessor controlling whether C<run_batch()> uses the XS C<call_sv> timing loop
+(default C<1>) or the pure-Perl loop (C<0>).
+
+=head2 run_batch($n, $dry) / calibrate_batch(\%opts)
+
+Executes C<$n> iterations in a single timed batch or calibrates the minimum
+batch size and verifies linear scaling via L<Dumbbench::Stats/theil_sen_fit>.
 
 =cut
 

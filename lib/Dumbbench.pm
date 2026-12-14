@@ -850,31 +850,47 @@ Dumbbench - More reliable benchmarking with the least amount of thinking
 
 =head1 SYNOPSIS
 
-Command line interface: (See C<dumbbench --help>)
+Command line interface: (See C<dumbbench --help> or C<perldoc dumbbench>)
+
+  dumbbench --summary --name=index --code='index($s, "hij")' \
+                      --name=regex --code='$s =~ /hij/'
+
+Or benchmarking an external command:
 
   dumbbench -p 0.005 -- ./testprogram --testprogramoption
 
-This will start churning for a while and then prints something like:
+Legacy CLI output:
 
-  Ran 23 iterations of the command.
-  Rejected 3 samples as outliers.
-  Rounded run time per iteration (seconds): 9.519e-01 +/- 3.7e-03 (0.4%)
+  cmd: Ran 23 iterations (3 outliers).
+  cmd: Rounded run time per iteration (seconds): 9.519e-01 +/- 3.7e-03 (0.4%)
 
-As a module:
+As a module (Quick Start):
 
-  use Dumbbench;
+  use Dumbbench qw(black_box);
+
+  my $bench = Dumbbench->new(
+    samples        => 50,
+    warmup_seconds => 0.2,
+  );
+  $bench->add_instances(
+    Dumbbench::Instance::PerlSub->new(name => 'fast', code => sub { black_box(1 + 1) }),
+    Dumbbench::Instance::PerlSub->new(name => 'slow', code => sub { black_box(join ',', 1..100) }),
+  );
+  $bench->run;
+  print $bench->summary_table;
+
+Or using precision-driven two-stage stopping:
 
   my $bench = Dumbbench->new(
     target_rel_precision => 0.005, # seek ~0.5%
-    initial_runs         => 20,    # the higher the more reliable
+    initial_runs         => 20,    # pilot size
   );
   $bench->add_instances(
     Dumbbench::Instance::Cmd->new(name => 'fork', command => [qw(perl -e 'something')]),
     Dumbbench::Instance::PerlEval->new(name => 'eval', code => 'for(1..1e7){something}'),
     Dumbbench::Instance::PerlSub->new(name => 'sub', code => sub {for(1..1e7){something}}),
   );
-  # (Note: Comparing the run of externals commands with
-  #  evals/subs probably isn't reliable)
+  # (Note: Comparing external commands with in-process evals/subs probably isn't meaningful)
   $bench->run;
   $bench->report;
 
@@ -891,15 +907,23 @@ or
   use Benchmark qw/timethis/;
   timethis(1000, 'system("some-command", ...)');
 
-The module currently works similar to the former command line, except (in layman terms)
-it will run the command many times, estimate the uncertainty of the result and keep
-iterating until a certain user-defined precision has been reached. Then, it calculates
-the resulting uncertainty and goes through some pain to discard bad runs and subtract
-overhead from the timings. The reported timing includes an uncertainty, so that multiple
-benchmarks can more easily be compared.
+C<Dumbbench> uses native C/XS monotonic wallclock timers
+(C<clock_gettime(CLOCK_MONOTONIC)>, C<mach_absolute_time>, or
+C<QueryPerformanceCounter>) and an XS C<call_sv> timing loop with explicit
+warmup, calibrated batching, interleaved block execution, and non-parametric
+bootstrap/exact confidence intervals.
 
-Please note that C<Dumbbench> works with monotonic wallclock time as reported by
-C<Time::HiRes>'s C<clock_gettime(CLOCK_MONOTONIC)> function.
+=head1 EXPORTS
+
+Nothing is exported by default.
+
+=head2 black_box
+
+  use Dumbbench qw(black_box);
+  my $x = black_box($val);
+
+An opaque XS identity sink that prevents constant folding or dead-code
+elimination while preserving scalar, list, and void context.
 
 =head1 METHODS
 
@@ -909,25 +933,50 @@ accessors for all named arguments of the constructor
 
 =head2 new
 
-Constructor that takes the following arguments (with defaults):
+Constructor that takes named arguments (showing defaults):
+
+B<Basic / Precision Options:>
 
   verbosity            => 0,         # 0, 1, or 2
-  target_rel_precision => 0.05,      # 5% target precision
-  target_abs_precision => 0,         # no target absolute precision (in s)
-  initial_runs         => 20,        # no. of guaranteed initial runs
-  max_iterations       => 10000,     # hard max. no of iterations
-  variability_measure  => 'mad_dev', # method for calculating uncertainty
-  outlier_rejection    => 3,         # no. of "sigma"s for the outlier rejection
+  samples              => undef,     # fixed sample budget (overrides two-stage precision stopping)
+  target_rel_precision => 0.05,      # 5% target relative precision
+  target_abs_precision => 0,         # target absolute precision in seconds (0 = disabled)
+  initial_runs         => 20,        # pilot / minimum runs in precision mode
+  max_iterations       => 10000,     # hard maximum iterations
+  float                => 0,         # format report() numbers as decimals instead of sci-notation
 
-C<variability_measure> and C<outlier_rejection> probably make sense
-after reading C<HOW IT WORKS> below. Setting C<outlier_rejection> to 0
-will turn it off entirely.
+B<Measurement & Statistical Options (0.600+):>
+
+  warmup_seconds       => 0.2,       # warmup window in seconds before calibration/measurement
+  warmup_runs          => undef,     # explicit warmup iteration count (overrides warmup_seconds)
+  estimator            => 'median',  # 'median', 'mean', or 'trimmed_mean'
+  confidence           => 0.95,      # confidence interval level (0 < c < 1)
+  resamples            => 2000,      # bootstrap resamples for CI / compare()
+  trim                 => 0.05,      # trim fraction for 'trimmed_mean'
+  rope_threshold       => 0.015,     # +/-1.5% ROPE practical-significance band for compare()
+  interleaved          => 1,         # alternate blocks (A, B, B, A...) when >= 2 instances
+  stopping             => undef,     # 'fixed', 'two_stage', or 'legacy'
+  isolation            => 'in_process', # 'in_process' or 'fork' (Unix d_fork only)
+  use_xs_loop          => 1,         # use XS call_sv loop in PerlSub
+  check_cpu_governor   => 1,         # inspect Linux CPU governor/turbo for warnings
+  subtract_dry_run     => 1,         # enabled for Cmd; auto-skipped for PerlSub/PerlEval unless explicit
+
+B<Legacy Mode Options:>
+
+  variability_measure  => 'mad_dev', # 'mad_dev', 'mad', or 'std_dev'
+  outlier_rejection    => 3,         # MAD/sigma threshold (0 disables rejection)
+
+Passing C<variability_measure> or C<outlier_rejection> explicitly activates
+legacy v1 truncated-MAD estimation for backward compatibility.
 
 =head2 add_instances
 
 Takes one or more instances of subclasses of L<Dumbbench::Instance>
-as argument. Each of those is one I<benchmark>, really.
-They are run in sequence and reported separately.
+as argument. Each of those is one I<benchmark>. By default
+(C<< interleaved => 1 >>), when two or more instances are run under C<fixed> or
+C<two_stage> mode, their batches are executed in alternating/mirrored blocks
+(C<A, B, B, A, ...>) to cancel environmental drift and enable paired A/B
+comparisons.
 
 Right now, there are the following C<Dumbbench::Instance> implementations:
 
@@ -950,22 +999,75 @@ process using a subroutine reference.
 =back
 
 You probably want to pass a C<name> parameter to the C<new> method of each
-L<Dumbbench::Instance> subclasses. That will make clearer in the C<report>
-output which line corresponds to which instance passed.
+L<Dumbbench::Instance> subclass. That will make clearer in C<report> and
+C<summary_table> output which line corresponds to which instance passed.
 
 =head2 run
 
-Runs the dry-run and benchmark run.
+Runs the dry-run (when applicable) and benchmark measurement pipeline.
 
 =head2 report
 
-Prints a short report about the benchmark results.
+  $bench->report($raw, \%opts);
+
+Prints a report about the benchmark results. When C<$raw> is false and
+C<< $opts->{table} >> is true, delegates to L<Dumbbench::Report/print_summary>.
+Otherwise prints the traditional per-instance summary (or raw C<mean +/- err>
+lines when C<$raw> is true). C<< $opts->{float} >> overrides decimal formatting.
+
+=head2 summary_table
+
+  my $text = $bench->summary_table(\%opts);
+
+Returns a formatted terminal summary table with estimates, 95% CIs, C<p95>,
+outlier counts, sparkline histograms, pairwise comparisons (when >= 2
+instances), and conditional diagnostic/environment warnings. See
+L<Dumbbench::Report>.
+
+=head2 markdown_table
+
+  my $md = $bench->markdown_table(\%opts);
+
+Returns a GitHub Flavored Markdown table with pairwise comparisons and
+warnings. See L<Dumbbench::Report>.
+
+=head2 compare
+
+  my $cmp = $bench->compare($inst_a, $inst_b, \%opts);
+
+Compares two benchmark instances (by object or name) using paired bootstrap
+(when executed interleaved with matching sample counts) or unpaired bootstrap,
+tie-corrected Mann-Whitney U, and a ROPE practical-significance verdict
+(C<faster>, C<slower>, C<equivalent>, or C<inconclusive>).
+
+=head2 compare_samples
+
+  my $cmp = Dumbbench::compare_samples(\@a, \@b, \%opts);
+
+Direct sample-array comparison helper backing C<compare()>.
+
+=head2 to_json / to_csv / save_baseline / compare_to_baseline
+
+  my $json = $bench->to_json();
+  my $csv  = $bench->to_csv();
+  $bench->save_baseline($path);
+  my $diff = $bench->compare_to_baseline($baseline_or_path, \%opts);
+
+JSON (C<schema_version => 1>) and CSV export plus baseline regression
+comparison via L<Dumbbench::Baseline>.
 
 =head2 instances
 
 Returns a list of all instance objects in this benchmark set.
-The instance objects each have a C<result()> and C<dry_result()>
-method for accessing the numeric benchmark results.
+The instance objects each have C<result()> (and C<result_v2()> alias) and
+C<dry_result()> methods for accessing L<Dumbbench::Result> objects.
+
+=head2 environment_warnings
+
+  my $warnings = $bench->environment_warnings(\%opts);
+
+Returns an arrayref of plain-English CPU governor/turbo warnings (empty when
+C<< check_cpu_governor => 0 >> or on optimal/unsupported systems).
 
 =head2 cpu_governor_info
 
@@ -980,14 +1082,10 @@ reports.
 
 =head2 box_plot
 
-Returns a L<Dumbbench::BoxPlot> instance. Note that you need L<SOOT>
-installed to use that module, but this does not require it as a
-prerequisite since it's not a trivial installation.
-
-A L<Dumbbench::BoxPlot> is a nice an easy way to get a graphic chart if
-you're in the mood instead of getting the same results from C<report>.
-
-If you don't want to get into the details of L<Dumbbench::BoxPlot>, you can do:
+Returns a L<Dumbbench::BoxPlot> instance. Note that L<Dumbbench::BoxPlot> and
+the optional L<SOOT>/ROOT dependency are soft-deprecated in favor of
+C<summary_table()> and C<markdown_table()>, though existing C<SOOT> methods
+continue working if C<SOOT> is installed.
 
   # $bench is your Dumbbench instance
   eval { $bench->box_plot->show };
@@ -1043,7 +1141,39 @@ calculation of the mean.
 What we would like to report to the user is the mean and uncertainty
 of the main distribution while ignoring the outliers.
 
-=head2 A robust estimation of the expectation value
+=head2 Modern (0.600+) measurement and estimation pipeline
+
+By default, C<Dumbbench> combines:
+
+=over 2
+
+=item 1) Warmup & calibrated batching
+
+Runs an explicit warmup window (C<warmup_seconds> or C<warmup_runs>), calibrates
+a fixed batch size C<N> above the native monotonic timer resolution for
+C<PerlSub> and C<PerlEval>, and verifies linear scaling across batch sizes via
+Theil-Sen regression (eliminating the need for default dry-run subtraction on
+in-process Perl benchmarks).
+
+=item 2) Unbiased sampling & interleaved blocks
+
+Executes either a fixed sample budget (C<samples>) or a two-stage
+pilot-then-measure design (discarding the pilot to avoid optional-stopping
+peeking bias). When benchmarking 2+ instances, runs are interleaved in
+mirrored blocks (C<A, B, B, A, ...>).
+
+=item 3) Non-parametric CIs & diagnostics
+
+Reports exact binomial confidence intervals for medians (or BCa/percentile
+bootstrap intervals for means/trimmed means), classifies mild/severe outliers
+using Tukey fences without silently deleting them, and emits plain-English
+warnings only when real issues (non-linear batching, elevated outliers,
+autocorrelation drift, multimodality, or non-performance CPU governor/turbo)
+are detected.
+
+=back
+
+=head2 Legacy v1 estimation (when variability_measure / outlier_rejection is set)
 
 Given the previously discussed model, we estimate the expectation value
 with the following algorithm:
@@ -1156,6 +1286,22 @@ L<Dumbbench::Instance::PerlEval>
 =item *
 
 L<Dumbbench::Instance::PerlSub>
+
+=item *
+
+L<Dumbbench::Report>
+
+=item *
+
+L<Dumbbench::Baseline>
+
+=item *
+
+L<Dumbbench::CPUFrequencyPinner>
+
+=item *
+
+L<Dumbbench::Stats>
 
 =item *
 

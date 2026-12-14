@@ -194,3 +194,70 @@ sub diff_baseline {
 }
 
 1;
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+Dumbbench::Baseline - JSON/CSV export and baseline regression comparisons
+
+=head1 SYNOPSIS
+
+  $bench->save_baseline('baseline.json');
+  my $diff = $bench->compare_to_baseline('baseline.json');
+  die "Regression detected!\n" if $diff->{has_regression};
+
+  print $bench->to_json;
+  print $bench->to_csv;
+
+=head1 DESCRIPTION
+
+Serializes L<Dumbbench> runs to C<schema_version = 1> JSON (using core
+L<JSON::PP>) and CSV, captures host/clock/CPU-governor environment metadata,
+and compares new runs against saved baselines using bootstrap CIs,
+Mann-Whitney U, and ROPE thresholds.
+
+=head1 FUNCTIONS
+
+=over 4
+
+=item B<to_baseline_hashref($bench)>
+
+Builds the C<schema_version = 1> data structure containing C<generated_at>,
+C<dumbbench_version>, C<environment>, C<config>, and C<benchmarks>.
+
+=item B<to_json($bench)> / B<to_csv($bench)>
+
+Returns canonical pretty-printed JSON or CSV string output.
+
+=item B<save_baseline($bench, $path)> / B<load_baseline($path)>
+
+Writes or reads and validates a C<schema_version = 1> JSON baseline file.
+
+=item B<diff_baseline($bench, $baseline_or_path, \%opts)>
+
+Compares matching benchmark names between C<$bench> and a saved baseline,
+returning C<< { comparisons => \%cmp, has_regression => 0|1, summary_text => ... } >>.
+
+=item B<capture_environment($bench)>
+
+Captures C<perl_version>, C<osname>, C<archname>, C<cpu_model>,
+C<cpu_governor>, C<cpu_scaling_driver>, C<cpu_turbo_enabled>,
+C<perl_hash_seed>, C<clock_source>, C<clock_resolution_ns>, and
+C<isolation_mode>.
+
+=back
+
+=head1 ALGORITHMS AND REFERENCES
+
+Baseline comparisons delegate to L<Dumbbench/compare_samples> (unpaired
+bootstrap CIs, tie-corrected Mann-Whitney U, and ROPE practical-significance
+classification). See L<Dumbbench/ALGORITHMS AND REFERENCES>.
+
+=head1 SEE ALSO
+
+L<Dumbbench>, L<Dumbbench::Report>, L<Dumbbench::CPUFrequencyPinner>
+
+=cut

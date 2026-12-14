@@ -161,6 +161,56 @@ __END__
 
 Dumbbench::Result - Benchmark result with Number::WithError compatibility and rich statistics
 
+=head1 SYNOPSIS
+
+  my $res = $inst->result;
+  print "$res\n";                 # Number::WithError formatting
+  my $sec = $res->raw_number;     # numeric value in seconds
+
+  my $ci  = $res->ci;             # { estimate, ci_low, ci_high, confidence, method }
+  my $q   = $res->quantiles;      # { p05, p25, p50, p75, p95, p99 }
+  my $out = $res->outliers;       # Tukey fence counts
+  my $h   = $res->to_hashref;
+
+=head1 DESCRIPTION
+
+C<Dumbbench::Result> subclasses L<Number::WithError> so existing numeric,
+stringification, and arithmetic error-propagation callers continue to work
+seamlessly, while exposing rich non-parametric statistics and diagnostics on
+0.600+ runs.
+
+=head1 METHODS
+
+=over 4
+
+=item B<nsamples> / B<sample_count> / B<raw_samples>
+
+Sample counts and raw per-iteration timing arrayref.
+
+=item B<median> / B<mean> / B<trimmed_mean>
+
+Location estimates computed from the raw samples.
+
+=item B<ci>
+
+Confidence interval hashref: C<estimate>, C<ci_low>, C<ci_high>,
+C<confidence>, and C<method> (e.g., C<exact>, C<bca>, or
+C<bca_fallback_percentile>).
+
+=item B<quantiles>
+
+Hashref with C<p05>, C<p25>, C<p50>, C<p75>, C<p95>, and C<p99>.
+
+=item B<outliers> / B<autocorr> / B<multimodality> / B<batch_fit> / B<warnings>
+
+Diagnostic structures and plain-English warning messages.
+
+=item B<as_number_with_error> / B<to_hashref>
+
+Returns a plain L<Number::WithError> copy or a serializable summary hashref.
+
+=back
+
 =head1 ALGORITHMS AND REFERENCES
 
 C<Dumbbench::Result> subclasses L<Number::WithError> for Gaussian error

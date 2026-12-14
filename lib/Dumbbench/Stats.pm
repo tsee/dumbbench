@@ -123,6 +123,47 @@ __END__
 
 Dumbbench::Stats - Statistical helpers and C/XS diagnostics for Dumbbench
 
+=head1 SYNOPSIS
+
+  use Dumbbench::Stats;
+
+  my $fit = Dumbbench::Stats::theil_sen_fit(\@x, \@y);
+  my $out = Dumbbench::Stats::classify_outliers(\@samples);
+  my ($u, $p) = Dumbbench::Stats::mann_whitney_u(\@a, \@b);
+
+=head1 DESCRIPTION
+
+Provides both the legacy OO statistics helper (C<new>, C<mean>, C<median>,
+C<mad>, C<mad_dev>, C<std_dev>, C<first_quartile>, C<third_quartile>,
+C<filter_outliers>, etc.) and C/XS diagnostic routines used by L<Dumbbench>.
+
+=head1 XS DIAGNOSTIC FUNCTIONS
+
+=over 4
+
+=item B<ols_fit(\@x, \@y)> / B<theil_sen_fit(\@x, \@y)>
+
+Linear regression returning C<< { slope, intercept, r_squared, max_rel_residual, max_rel_per_iter_residual } >>.
+
+=item B<classify_outliers(\@samples)>
+
+Tukey fence outlier classification (C<low_severe>, C<low_mild>, C<high_mild>,
+C<high_severe>, C<total_outliers>, C<total_pct>, C<q1>, C<median>, C<q3>, C<iqr>).
+
+=item B<lag1_autocorr(\@samples)>
+
+Sample lag-1 autocorrelation (or C<undef> when C<< n < 3 >> or variance is 0).
+
+=item B<multimodality_check(\@samples)>
+
+Sarle's bimodality coefficient check returning C<< { bimodality_coeff, is_multimodal } >>.
+
+=item B<mann_whitney_u(\@a, \@b)>
+
+Two-sided tie-corrected Mann-Whitney U test returning C<($u_stat, $p_value)>.
+
+=back
+
 =head1 ALGORITHMS AND REFERENCES
 
 Provides C/XS implementations of Ordinary Least Squares (C<ols_fit>),

@@ -18,6 +18,9 @@ Revision history for Perl module Dumbbench
 	* Add read-only CPU governor, EPP, and turbo/boost diagnostics in
 	  Dumbbench::CPUFrequencyPinner->inspect(), summary_table, JSON
 	  baseline environment metadata, and bin/dumbbench (--check-governor).
+	* Encode UTF-8 summary tables cleanly without Wide character warnings
+	  and let bin/dumbbench --code/--package use calibrated batching
+	  without forced dry-run subtraction by default.
 
 0.505 2024-10-15T17:43:05Z
 	* fix a Pod problem

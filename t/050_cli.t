@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 17;
+use Test::More tests => 21;
 use File::Spec;
 use File::Temp qw(tempdir);
 use Capture::Tiny qw(capture);
@@ -93,4 +93,15 @@ EOF
   is($rc, 0, 'CLI --summary under UTF-8 locale exits 0');
   like($out, qr/Name\s+Estimate\s+95% CI/, 'CLI --summary under UTF-8 prints table');
   unlike($err, qr/Wide character/, 'CLI --summary under UTF-8 emits no Wide character warning');
+}
+
+# 9. --code without --no-dry-run skips default dry-run subtraction cleanly
+{
+  my ($rc, $out, $err) = run_cli('--code=$x = 1 + 1', '--samples=8', '--warmup=0');
+  is($rc, 0, 'CLI --code without --no-dry-run exits 0');
+  unlike($out . $err, qr/non-positive timing/i, 'CLI --code uses calibrated batching without dry-run subtraction warning');
+
+  my ($rc_dr, $out_dr, $err_dr) = run_cli('--code=$x = 1 + 1', '--dry-run=', '--samples=8', '--warmup=0');
+  is($rc_dr, 0, 'CLI --code with explicit --dry-run exits 0');
+  like($out_dr, qr/Rounded run time per iteration/, 'CLI --code with explicit --dry-run produces timing output');
 }

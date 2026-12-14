@@ -154,7 +154,6 @@ my %bench_opts = (
   target_abs_precision => $AbsPrecision,
   initial_runs         => $InitialTimings,
   max_iterations       => $MaxIter,
-  subtract_dry_run     => !$NoDryRun,
   float                => $FloatOutput,
   rope_threshold       => $Rope,
   warmup_seconds       => $WarmupSec,
@@ -164,6 +163,7 @@ my %bench_opts = (
 );
 $bench_opts{variability_measure} = 'std_dev' if $UseStdDeviation;
 $bench_opts{samples}             = $Samples if defined $Samples;
+$bench_opts{subtract_dry_run}    = 0 if $NoDryRun;
 
 my $bench = Dumbbench->new(%bench_opts);
 
@@ -188,6 +188,7 @@ if (@Code) {
       Dumbbench::Instance::PerlEval->new(
         name => 'code' . $i,
         code => $Code[$i-1],
+        (defined $DryRunCmd ? (dry_run_code => $DryRunCmd) : ()),
       ),
     } @Code
   );

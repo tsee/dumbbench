@@ -43,6 +43,7 @@ use Class::XSAccessor {
     interleaved
     stopping
     isolation
+    rope_threshold
   )],
   accessors => [qw(verbosity)],
 };
@@ -77,6 +78,7 @@ sub new {
       interleaved                => 1,
       stopping                   => undef,
       isolation                  => 'in_process',
+      rope_threshold             => 0.015,
       _ran_interleaved           => 0,
       _explicit_subtract_dry_run => exists($args{subtract_dry_run}) ? 1 : 0,
       _legacy_stats_mode         => (exists($args{variability_measure}) || exists($args{outlier_rejection})) ? 1 : 0,
@@ -650,6 +652,115 @@ sub box_plot {
 
 sub unscientific_notation {
   sprintf( "%f %s %f", split( / /, $_[0] ) );
+}
+
+sub compare_samples {
+  my ($a_aref, $b_aref, $opts) = @_;
+  $opts ||= {};
+  require Statistics::CaseResampling;
+
+  my $paired    = $opts->{paired} ? 1 : 0;
+  my $estimator = defined($opts->{estimator})  ? $opts->{estimator}  : 'median';
+  my $conf      = defined($opts->{confidence}) ? $opts->{confidence} : 0.95;
+  my $resamples = defined($opts->{resamples})  ? $opts->{resamples}  : 2000;
+  my $trim      = defined($opts->{trim})       ? $opts->{trim}       : 0.05;
+  my $rope      = defined($opts->{rope_threshold}) ? $opts->{rope_threshold} : 0.015;
+
+  my $cmp = Statistics::CaseResampling::compare_samples_bootstrap($a_aref, $b_aref, {
+    paired     => $paired,
+    estimator  => $estimator,
+    confidence => $conf,
+    resamples  => $resamples,
+    trim       => $trim,
+  });
+  my $mw = Dumbbench::Stats::mann_whitney_u($a_aref, $b_aref);
+
+  my $ratio = $cmp->{ratio};
+  my $lo = $ratio->{ci_low};
+  my $hi = $ratio->{ci_high};
+  my $verdict;
+  if ($hi < 1.0 - $rope) {
+    $verdict = 'faster';
+  }
+  elsif ($lo > 1.0 + $rope) {
+    $verdict = 'slower';
+  }
+  elsif ($lo >= 1.0 - $rope && $hi <= 1.0 + $rope) {
+    $verdict = 'equivalent';
+  }
+  else {
+    $verdict = 'inconclusive';
+  }
+
+  my $pct_change = ($ratio->{estimate} - 1.0) * 100.0;
+  my $b_name = defined($opts->{baseline})  ? $opts->{baseline}  : 'baseline';
+  my $c_name = defined($opts->{candidate}) ? $opts->{candidate} : 'candidate';
+  my $summary_text = sprintf(
+    '%s vs %s: %+.2f%% (ratio %.4f [%.4f, %.4f], MWU p=%.4g) -> %s (ROPE +/-%.1f%%)',
+    $c_name, $b_name, $pct_change,
+    $ratio->{estimate}, $lo, $hi, $mw->{p_value},
+    $verdict, $rope * 100.0
+  );
+
+  return {
+    baseline       => $b_name,
+    candidate      => $c_name,
+    paired         => $paired,
+    rope_threshold => $rope,
+    verdict        => $verdict,
+    pct_change     => $pct_change,
+    ratio          => $ratio,
+    diff           => $cmp->{diff},
+    mann_whitney   => $mw,
+    summary_text   => $summary_text,
+  };
+}
+
+sub _resolve_compare_arg {
+  my ($self, $arg, $fallback_name) = @_;
+  if (ref($arg) eq 'ARRAY') {
+    return ($arg, $fallback_name);
+  }
+  if (_INSTANCE($arg, 'Dumbbench::Instance')) {
+    my $res = $arg->result;
+    Carp::croak("Instance has no result yet; call run() first") unless $res;
+    my $samples = (@{$res->raw_samples}) ? $res->raw_samples : ($arg->timings || []);
+    return ($samples, defined($arg->name) ? $arg->name : $fallback_name);
+  }
+  if (_INSTANCE($arg, 'Dumbbench::Result')) {
+    return ($arg->raw_samples, $fallback_name);
+  }
+  if (!ref($arg) && defined($arg)) {
+    for my $inst ($self->instances) {
+      if (defined($inst->name) && $inst->name eq $arg) {
+        return $self->_resolve_compare_arg($inst, $arg);
+      }
+    }
+    Carp::croak("No benchmark instance named '$arg'");
+  }
+  Carp::croak("Invalid argument to compare()");
+}
+
+sub compare {
+  my ($self, $inst_a, $inst_b, $opts) = @_;
+  $opts ||= {};
+  my ($a_samples, $a_name) = $self->_resolve_compare_arg($inst_a, 'A');
+  my ($b_samples, $b_name) = $self->_resolve_compare_arg($inst_b, 'B');
+
+  my $paired = exists($opts->{paired})
+    ? ($opts->{paired} ? 1 : 0)
+    : (($self->{_ran_interleaved} && scalar(@$a_samples) == scalar(@$b_samples)) ? 1 : 0);
+
+  return compare_samples($a_samples, $b_samples, {
+    baseline       => $a_name,
+    candidate      => $b_name,
+    paired         => $paired,
+    estimator      => exists($opts->{estimator})      ? $opts->{estimator}      : $self->estimator,
+    confidence     => exists($opts->{confidence})     ? $opts->{confidence}     : $self->confidence,
+    resamples      => exists($opts->{resamples})      ? $opts->{resamples}      : $self->resamples,
+    trim           => exists($opts->{trim})           ? $opts->{trim}           : $self->trim,
+    rope_threshold => exists($opts->{rope_threshold}) ? $opts->{rope_threshold} : $self->rope_threshold,
+  });
 }
 
 1;

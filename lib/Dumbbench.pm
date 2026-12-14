@@ -671,7 +671,8 @@ sub report {
     unless ref $options eq ref {};
 
   if (not $raw and $options->{table}) {
-    print $self->summary_table($options);
+    require Dumbbench::Report;
+    Dumbbench::Report::print_summary($self, $options);
     return;
   }
 

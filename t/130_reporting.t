@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 17;
+use Test::More tests => 19;
 use Capture::Tiny qw(capture);
 use Statistics::CaseResampling qw(with_seed);
 use lib 't/lib';
@@ -53,4 +53,12 @@ use SyntheticInstance;
   # Legacy report still works cleanly
   my ($leg_out, $leg_err) = capture { $b->report() };
   like($leg_out, qr/fast: Ran 20 iterations/, 'legacy report() remains backward-compatible');
+
+  # UTF-8 summary_table output must not emit Wide character in print warnings
+  {
+    local $ENV{LC_ALL} = 'en_US.UTF-8';
+    my ($u_out, $u_err) = with_seed(40201, sub { capture { $b->report(0, { table => 1, ascii => 0 }) } });
+    unlike($u_err, qr/Wide character/, 'UTF-8 report(table => 1) emits no Wide character warning');
+    like($u_out, qr/Name\s+Estimate\s+95% CI/, 'UTF-8 report(table => 1) prints table');
+  }
 }

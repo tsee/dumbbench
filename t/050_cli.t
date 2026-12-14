@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 14;
+use Test::More tests => 17;
 use File::Spec;
 use File::Temp qw(tempdir);
 use Capture::Tiny qw(capture);
@@ -84,4 +84,13 @@ EOF
   is($rc, 0, '--table exits 0');
   my $ok_file = (-e $tbl && -s $tbl > 0) ? 1 : 0;
   ok($ok_file, '--table writes non-empty TSV file');
+}
+
+# 8. --summary under UTF-8 locale emits no Wide character warning
+{
+  local $ENV{LC_ALL} = 'en_US.UTF-8';
+  my ($rc, $out, $err) = run_cli('--code=$x = 1 + 1', '--samples=8', '--warmup=0', '--summary');
+  is($rc, 0, 'CLI --summary under UTF-8 locale exits 0');
+  like($out, qr/Name\s+Estimate\s+95% CI/, 'CLI --summary under UTF-8 prints table');
+  unlike($err, qr/Wide character/, 'CLI --summary under UTF-8 emits no Wide character warning');
 }

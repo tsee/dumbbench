@@ -244,7 +244,8 @@ elsif ($CsvOut) {
   print $bench->to_csv;
 }
 elsif ($Summary) {
-  print $bench->summary_table({ ascii => $Ascii, float => $FloatOutput });
+  require Dumbbench::Report;
+  Dumbbench::Report::print_summary($bench, { ascii => $Ascii, float => $FloatOutput });
 }
 else {
   $bench->report($RawOutput, { float => $FloatOutput } );

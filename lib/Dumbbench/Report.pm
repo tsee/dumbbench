@@ -172,4 +172,19 @@ sub summary_table {
   return $out;
 }
 
+sub print_summary {
+  my ($bench, $opts, $fh) = @_;
+  $fh ||= \*STDOUT;
+  my $tbl = summary_table($bench, $opts);
+  if (utf8::is_utf8($tbl)) {
+    my $has_utf8_layer = eval { grep { /utf8|encoding/i } PerlIO::get_layers($fh) };
+    if (!$has_utf8_layer) {
+      require Encode;
+      print {$fh} Encode::encode('UTF-8', $tbl);
+      return;
+    }
+  }
+  print {$fh} $tbl;
+}
+
 1;

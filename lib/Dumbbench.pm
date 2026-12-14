@@ -30,6 +30,15 @@ use Class::XSAccessor {
     started
     outlier_rejection
     subtract_dry_run
+    warmup_seconds
+    warmup_runs
+    samples
+    estimator
+    confidence
+    resamples
+    trim
+    float
+    use_xs_loop
   )],
   accessors => [qw(verbosity)],
 };
@@ -38,24 +47,36 @@ use Class::XSAccessor {
 sub new {
   my $proto = shift;
   my $class = ref($proto)||$proto;
+  my %args = @_;
   my $self;
   if (not ref($proto)) {
     $self = bless {
-      verbosity            => 0,
-      target_rel_precision => 0.05,
-      target_abs_precision => 0,
-      initial_runs         => 20,
-      max_iterations       => 10000,
-      variability_measure  => 'mad_dev',
-      instances            => [],
-      started              => 0,
-      outlier_rejection    => 3,
-      subtract_dry_run     => 1,
-      @_,
+      verbosity                  => 0,
+      target_rel_precision       => 0.05,
+      target_abs_precision       => 0,
+      initial_runs               => 20,
+      max_iterations             => 10000,
+      variability_measure        => 'mad_dev',
+      instances                  => [],
+      started                    => 0,
+      outlier_rejection          => 3,
+      subtract_dry_run           => 1,
+      warmup_seconds             => 0.05,
+      warmup_runs                => undef,
+      samples                    => undef,
+      estimator                  => 'median',
+      confidence                 => 0.95,
+      resamples                  => 2000,
+      trim                       => 0.05,
+      float                      => 0,
+      use_xs_loop                => 1,
+      _explicit_subtract_dry_run => exists($args{subtract_dry_run}) ? 1 : 0,
+      _legacy_stats_mode         => (exists($args{variability_measure}) || exists($args{outlier_rejection})) ? 1 : 0,
+      %args,
     } => $class;
   }
   else {
-    $self = bless {%$proto, @_} => $class;
+    $self = bless {%$proto, %args} => $class;
     my @inst = $self->instances;
     $self->{instances} = [];
     foreach my $instance (@inst) {
@@ -63,10 +84,10 @@ sub new {
     }
   }
 
-  if ($self->target_abs_precision <= 0 and $self->target_rel_precision <= 0) {
+  if (not defined($self->samples) and $self->target_abs_precision <= 0 and $self->target_rel_precision <= 0) {
     Carp::croak("Need either target_rel_precision or target_abs_precision > 0");
   }
-  if ($self->initial_runs < 6) {
+  if (not defined($self->samples) and $self->initial_runs < 6) {
     Carp::carp("Number of initial runs is very small (<6). Precision will be off.");
   }
 
@@ -108,14 +129,167 @@ sub run_timings {
   }
 }
 
+sub _should_dry_run {
+  my ($self, $instance) = @_;
+  return 0 unless $self->subtract_dry_run;
+  return 1 if $self->{_explicit_subtract_dry_run};
+  return 1 if $instance->isa('Dumbbench::Instance::Cmd');
+  if ($instance->can('dry_run_code') && defined($instance->dry_run_code)) {
+    return 1;
+  }
+  return 0 if $instance->isa('Dumbbench::Instance::PerlSub') || $instance->isa('Dumbbench::Instance::PerlEval');
+  return 1;
+}
+
 sub dry_run_timings {
   my $self = shift;
   $self->{started} = 1;
 
   foreach my $instance ($self->instances) {
     next if $instance->dry_result;
+    next unless $self->_should_dry_run($instance);
     $self->_run($instance, 'dry');
   }
+}
+
+sub _run_warmup {
+  my ($self, $instance, $dry) = @_;
+  my $w_runs = $self->warmup_runs;
+  if (defined $w_runs) {
+    for (1 .. $w_runs) {
+      $dry ? $instance->single_dry_run() : $instance->single_run();
+    }
+    return;
+  }
+
+  my $w_sec = $self->warmup_seconds;
+  return if !defined($w_sec) || $w_sec <= 0;
+
+  # Do not consume scripted samples from custom/synthetic instances unless warmup_runs is explicit
+  my $is_builtin = $instance->isa('Dumbbench::Instance::PerlSub')
+                || $instance->isa('Dumbbench::Instance::PerlEval')
+                || $instance->isa('Dumbbench::Instance::Cmd');
+  if (!$is_builtin) {
+    return;
+  }
+
+  if ($dry) {
+    $instance->single_dry_run() for 1..3;
+    return;
+  }
+
+  my $max_w = $instance->isa('Dumbbench::Instance::Cmd') ? 5 : 20;
+  my $t_end = Dumbbench::_xs_clock_now() + $w_sec;
+  my $cnt = 0;
+  while ($cnt < $max_w) {
+    $instance->single_run();
+    $cnt++;
+    last if Dumbbench::_xs_clock_now() >= $t_end;
+  }
+}
+
+sub _build_result_v2 {
+  my ($self, $instance, $timings, $dry, $legacy_mean, $legacy_sigma, $n_good, $hit_max) = @_;
+  require Statistics::CaseResampling;
+
+  my $n = scalar(@$timings);
+  my $med = Statistics::CaseResampling::median($timings);
+  my $mn  = Statistics::CaseResampling::mean($timings);
+  my $tm  = Statistics::CaseResampling::trimmed_mean($timings, $self->trim);
+
+  my $ci = Statistics::CaseResampling::bootstrap_ci($timings, {
+    estimator  => $self->estimator,
+    method     => 'auto',
+    confidence => $self->confidence,
+    resamples  => $self->resamples,
+    trim       => $self->trim,
+  });
+  $ci->{confidence} = $self->confidence;
+
+  my $qs = Statistics::CaseResampling::quantiles($timings, [0.05, 0.25, 0.50, 0.75, 0.95, 0.99]);
+  my $qhash = {
+    p05 => $qs->[0],
+    p25 => $qs->[1],
+    p50 => $qs->[2],
+    p75 => $qs->[3],
+    p95 => $qs->[4],
+    p99 => $qs->[5],
+  };
+
+  my $outliers = Dumbbench::Stats::classify_outliers($timings);
+  my $autocorr = Dumbbench::Stats::lag1_autocorr($timings);
+  my $mm       = Dumbbench::Stats::multimodality_check($timings);
+  my $bfit     = $instance->can('batch_fit') ? $instance->batch_fit : undef;
+
+  my @warnings;
+  if ($bfit && defined($bfit->{linear_ok}) && !$bfit->{linear_ok}) {
+    push @warnings, sprintf(
+      'Non-linear batch scaling detected (R^2=%.4f, max_rel_per_iter_residual=%.3f)',
+      $bfit->{r_squared}, $bfit->{max_rel_per_iter_residual}
+    );
+  }
+  if ($outliers && $outliers->{total_pct} > 10.0) {
+    push @warnings, sprintf(
+      'Elevated outlier rate: %.1f%% (%d of %d samples)',
+      $outliers->{total_pct}, $outliers->{total_outliers}, $n
+    );
+  }
+  if (defined($autocorr) && abs($autocorr) > 0.35) {
+    push @warnings, sprintf(
+      'Lag-1 autocorrelation %.3f suggests drift or thermal throttling',
+      $autocorr
+    );
+  }
+  if ($mm && $mm->{is_multimodal}) {
+    push @warnings, sprintf(
+      'Multimodal timing distribution detected (BC=%.3f)',
+      $mm->{bimodality_coeff}
+    );
+  }
+  if ($ci->{method} eq 'bca_fallback_percentile') {
+    push @warnings, 'BCa jackknife variance collapsed; fell back to percentile bootstrap';
+  }
+  if ($hit_max) {
+    push @warnings, 'Reached maximum number of iterations before target precision';
+  }
+
+  my $v2 = {
+    estimator     => $self->estimator,
+    raw_samples   => [@$timings],
+    sample_count  => $n,
+    median        => $med,
+    mean          => $mn,
+    trimmed_mean  => $tm,
+    ci            => $ci,
+    quantiles     => $qhash,
+    outliers      => $outliers,
+    autocorr      => $autocorr,
+    multimodality => $mm,
+    batch_fit     => $bfit,
+    warnings      => \@warnings,
+  };
+
+  my ($rep_timing, $rep_unc, $rep_n);
+  if ($self->{_legacy_stats_mode} || $dry) {
+    $rep_timing = $legacy_mean;
+    $rep_unc    = $legacy_sigma;
+    $rep_n      = $n_good;
+  }
+  else {
+    my $est = $ci->{estimate};
+    my $hi_err = $ci->{ci_high} - $est;
+    my $lo_err = $est - $ci->{ci_low};
+    $rep_timing = $est;
+    $rep_unc    = ($hi_err > $lo_err) ? $hi_err : $lo_err;
+    $rep_n      = $n;
+  }
+
+  return Dumbbench::Result->new(
+    timing      => $rep_timing,
+    uncertainty => $rep_unc,
+    nsamples    => $rep_n,
+    v2          => $v2,
+  );
 }
 
 sub _run {
@@ -140,16 +314,40 @@ sub _run {
     $max_iterations  *= 10;
   }
 
-  print "${name}Running initial timing for warming up the cache...\n" if $V;
-  if ($dry) {
-    # be generous, this is fast
-    $instance->single_dry_run() for 1..3;
+  if (!$dry && $instance->can('use_xs_loop')) {
+    $instance->use_xs_loop($self->use_xs_loop);
   }
-  else {
-    $instance->single_run();
+  if (!$dry && $instance->can('calibrate_batch') && !$instance->batch_fit) {
+    $instance->calibrate_batch();
   }
 
+  print "${name}Running initial timing for warming up the cache...\n" if $V;
+  $self->_run_warmup($instance, $dry);
+
   my @timings;
+  my $fixed_samples = (!$dry && defined($self->samples)) ? $self->samples : undef;
+  if (defined $fixed_samples) {
+    print "${name}Running $fixed_samples fixed timings...\n" if $V;
+    for (1 .. $fixed_samples) {
+      push @timings, $instance->single_run();
+    }
+    my $stats = Dumbbench::Stats->new(data => \@timings);
+    my $result = $self->_build_result_v2($instance, \@timings, 0, $stats->mean, $stats->std_dev / sqrt($fixed_samples), $fixed_samples, 0);
+    $instance->{timings} = \@timings;
+    if (defined($instance->dry_result) && $self->_should_dry_run($instance)) {
+      my $sub = $result - $instance->dry_result;
+      if ($sub->raw_number > 0) {
+        $sub->{_dbr_v2} = $result->{_dbr_v2};
+        $result = $sub;
+      }
+      else {
+        push @{$result->warnings}, 'Dry-run subtraction produced non-positive timing; keeping unsubtracted estimate';
+      }
+    }
+    $instance->result($result);
+    return;
+  }
+
   print "${name}Running $initial_timings initial timings...\n" if $V;
   foreach (1..$initial_timings) {
     print "${name}Running timing $_...\n" if $V > 1;
@@ -216,7 +414,8 @@ sub _run {
     push @timings, ($dry ? $instance->single_dry_run() : $instance->single_run()) for 1..$n;
   } # end while more data required
 
-  if (@timings >= $max_iterations and not $dry) {
+  my $hit_max = (@timings >= $max_iterations) ? 1 : 0;
+  if ($hit_max and not $dry) {
     print "${name}Reached maximum number of iterations. Stopping. Precision not reached.\n";
   }
 
@@ -227,11 +426,7 @@ sub _run {
     # TODO implement
   }
 
-  my $result = Dumbbench::Result->new(
-    timing      => $mean,
-    uncertainty => $sigma,
-    nsamples    => $n_good,
-  );
+  my $result = $self->_build_result_v2($instance, \@timings, $dry, $mean, $sigma, $n_good, $hit_max);
 
   if ($dry) {
     $instance->{dry_timings} = \@timings;
@@ -239,8 +434,16 @@ sub _run {
   }
   else {
     $instance->{timings} = \@timings;
-    $result -= $instance->dry_result
-      if defined $instance->dry_result and $self->subtract_dry_run;
+    if (defined $instance->dry_result and $self->_should_dry_run($instance)) {
+      my $sub = $result - $instance->dry_result;
+      if ($sub->raw_number > 0 || $self->{_legacy_stats_mode}) {
+        $sub->{_dbr_v2} = $result->{_dbr_v2};
+        $result = $sub;
+      }
+      else {
+        push @{$result->warnings}, 'Dry-run subtraction produced non-positive timing; keeping unsubtracted estimate';
+      }
+    }
     $instance->result($result);
   }
 }
@@ -253,7 +456,8 @@ sub report {
 
   foreach my $instance ($self->instances) {
     my $result = $instance->result;
-    my $result_str = ($options->{float}) ? unscientific_notation($result) : "$result";
+    my $use_float = exists($options->{float}) ? $options->{float} : $self->float;
+    my $result_str = $use_float ? unscientific_notation($result) : "$result";
 
     if (not $raw) {
       my $mean = $result->raw_number;

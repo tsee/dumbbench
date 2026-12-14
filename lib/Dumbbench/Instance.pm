@@ -14,9 +14,13 @@ use Class::XSAccessor {
     name
     dry_result
     result
+    batch_fit
+    pilot_runs
   )],
   getters => [qw(timings dry_timings)],
 };
+
+sub result_v2 { return $_[0]->result; }
 
 =encoding utf8
 

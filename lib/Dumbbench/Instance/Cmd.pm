@@ -2,7 +2,6 @@ package Dumbbench::Instance::Cmd;
 use strict;
 use warnings;
 use Carp ();
-use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 
 use Dumbbench::Instance;
 use parent 'Dumbbench::Instance';
@@ -93,15 +92,15 @@ sub single_run {
   my ($start, $end);
   if ($self->use_shell) {
     my $cmd = join ' ', @cmd;
-    $start = clock_gettime(CLOCK_MONOTONIC);
+    $start = Dumbbench::_xs_clock_now();
     system($cmd);
-    $end = clock_gettime(CLOCK_MONOTONIC);
+    $end = Dumbbench::_xs_clock_now();
   }
   else {
     my $cmd = $cmd[0];
-    $start = clock_gettime(CLOCK_MONOTONIC);
+    $start = Dumbbench::_xs_clock_now();
     system({$cmd} @cmd);
-    $end = clock_gettime(CLOCK_MONOTONIC);
+    $end = Dumbbench::_xs_clock_now();
   }
 
   my $duration = $end-$start;
@@ -130,15 +129,15 @@ sub single_dry_run {
   my ($start, $end);
   if ($self->use_shell) {
     my $cmd = join ' ', @cmd;
-    $start = clock_gettime(CLOCK_MONOTONIC);
+    $start = Dumbbench::_xs_clock_now();
     system($cmd);
-    $end = clock_gettime(CLOCK_MONOTONIC);
+    $end = Dumbbench::_xs_clock_now();
   }
   else {
     my $cmd = $cmd[0];
-    $start = clock_gettime(CLOCK_MONOTONIC);
+    $start = Dumbbench::_xs_clock_now();
     system({$cmd} @cmd);
-    $end = clock_gettime(CLOCK_MONOTONIC);
+    $end = Dumbbench::_xs_clock_now();
   }
 
   my $duration = $end-$start;

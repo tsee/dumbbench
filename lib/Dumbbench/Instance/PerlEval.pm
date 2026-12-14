@@ -12,7 +12,6 @@ package Dumbbench::Instance::PerlEval;
 use strict;
 use warnings;
 use Carp ();
-use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 
 use Dumbbench::Instance;
 use parent 'Dumbbench::Instance';
@@ -95,26 +94,84 @@ sub single_dry_run {
   return $self->_run(1);
 }
 
+sub run_batch {
+  my ($self, $n, $dry) = @_;
+  my $code_acc = $dry ? 'dry_run_code' : 'code';
+  my $code = $self->$code_acc;
+  $code = '' if not defined $code;
+  $n = 1 if !$n || $n < 1;
+
+  my $start = Dumbbench::_xs_clock_now();
+  Dumbbench::Instance::PerlEval::_Lexical::doeval($n, \$code);
+  my $end = Dumbbench::_xs_clock_now();
+  return $end - $start;
+}
+
+sub calibrate_batch {
+  my ($self, $opts) = @_;
+  $opts ||= {};
+  my $res_sec = Dumbbench::_xs_clock_resolution_ns() * 1e-9;
+  my $target_min = $res_sec * 1000.0;
+  $target_min = 5e-4 if $target_min < 5e-4;
+  $target_min = 2e-3 if $target_min > 2e-3;
+
+  my $n_min = 1;
+  while ($n_min < 16777216) {
+    my $dt = $self->run_batch($n_min, 0);
+    last if $dt >= $target_min;
+    $n_min *= 2;
+  }
+
+  if ($n_min == 1) {
+    my $fit = {
+      method                    => 'direct',
+      batch_size                => 1,
+      slope                     => undef,
+      intercept                 => 0,
+      r_squared                 => 1.0,
+      max_rel_per_iter_residual => 0.0,
+      linear_ok                 => 1,
+    };
+    $self->_n_loop_timings(1);
+    $self->batch_fit($fit);
+    return $fit;
+  }
+
+  my @mults = (1, 3, 2, 5, 4);
+  my (@xs, @ys);
+  for my $m (@mults) {
+    my $nb = $n_min * $m;
+    push @xs, $nb;
+    push @ys, $self->run_batch($nb, 0);
+  }
+
+  require Dumbbench::Stats;
+  my $ts = Dumbbench::Stats::theil_sen_fit(\@xs, \@ys);
+  my $linear_ok = ($ts->{r_squared} >= 0.95 && $ts->{max_rel_per_iter_residual} <= 0.15) ? 1 : 0;
+
+  my $fit = {
+    method                    => 'theil_sen',
+    batch_size                => $n_min,
+    slope                     => $ts->{slope},
+    intercept                 => $ts->{intercept},
+    r_squared                 => $ts->{r_squared},
+    max_rel_per_iter_residual => $ts->{max_rel_per_iter_residual},
+    linear_ok                 => $linear_ok,
+  };
+  $self->_n_loop_timings($n_min);
+  $self->batch_fit($fit);
+  return $fit;
+}
+
 sub _run {
   my $self = shift;
   my $dry = shift;
-  my $code_acc   = $dry ? 'dry_run_code' : 'code';
   my $n_loop_acc = $dry ? '_n_dry_loop_timings' : '_n_loop_timings';
-
-  my $code = $self->$code_acc;
-  $code = '' if not defined $code;
 
   my $duration;
   my $n = $self->$n_loop_acc || 1;
   while (1) {
-    #my $start;
-    #my $tbase = Time::HiRes::time();
-    #while ( ($start = Time::HiRes::time()) <= $tbase+1.e-15 ) {} # wait for clock tick. See discussion in Benchmark.pm comments
-    my $start = clock_gettime(CLOCK_MONOTONIC);
-    Dumbbench::Instance::PerlEval::_Lexical::doeval($n, \$code);
-    my $end = clock_gettime(CLOCK_MONOTONIC);
-
-    $duration = $end-$start;
+    $duration = $self->run_batch($n, $dry);
     if ($duration > TOO_SMALL) {
       last;
     }

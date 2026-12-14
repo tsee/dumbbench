@@ -606,11 +606,22 @@ sub _run {
   }
 }
 
+sub summary_table {
+  my ($self, $opts) = @_;
+  require Dumbbench::Report;
+  return Dumbbench::Report::summary_table($self, $opts);
+}
+
 sub report {
   my ( $self, $raw, $options ) = @_;
   $options ||= {};
   Carp::carp( "The second option to report was not a hash ref" )
     unless ref $options eq ref {};
+
+  if (not $raw and $options->{table}) {
+    print $self->summary_table($options);
+    return;
+  }
 
   foreach my $instance ($self->instances) {
     my $result = $instance->result;

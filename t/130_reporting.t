@@ -1,0 +1,55 @@
+use strict;
+use warnings;
+use Test::More tests => 17;
+use Capture::Tiny qw(capture);
+use lib 't/lib';
+use Dumbbench;
+use Dumbbench::Report;
+use SyntheticInstance;
+
+# 1. sparkline()
+{
+  is(Dumbbench::Report::sparkline([], { ascii => 1 }), '', 'empty array yields empty sparkline');
+  my $const = Dumbbench::Report::sparkline([5, 5, 5, 5], { ascii => 1, bins => 8 });
+  is(length($const), 8, 'constant array sparkline has requested length');
+
+  my $asc = Dumbbench::Report::sparkline([1, 2, 3, 4, 5, 6, 7, 8], { ascii => 1, bins => 8 });
+  is(length($asc), 8, 'ASCII sparkline has 8 chars');
+  like($asc, qr/\A[ .:=\-+*#%@]+\z/, 'ASCII sparkline uses only ASCII characters');
+
+  my $uni = Dumbbench::Report::sparkline([1, 2, 3, 4, 5, 6, 7, 8], { ascii => 0, bins => 8 });
+  is(length($uni), 8, 'Unicode sparkline has 8 chars');
+}
+
+# 2. format_duration()
+{
+  like(Dumbbench::Report::format_duration(5e-7, { ascii => 1 }), qr/ns/, 'sub-microsecond formats as ns');
+  like(Dumbbench::Report::format_duration(5e-5, { ascii => 1 }), qr/us/, 'microsecond formats as us in ascii');
+  like(Dumbbench::Report::format_duration(5e-2, { ascii => 1 }), qr/ms/, 'millisecond formats as ms');
+  like(Dumbbench::Report::format_duration(2.5,  { ascii => 1 }), qr/s\z/, 'second formats as s');
+  like(Dumbbench::Report::format_duration(0.001234, { float => 1 }), qr/0\.001234 s/, 'float => 1 uses fixed decimal');
+}
+
+# 3. summary_table() with 2 instances, ROPE comparison, and conditional warnings
+{
+  my $b = Dumbbench->new(samples => 20, warmup_runs => 0, resamples => 300, rope_threshold => 0.02);
+  $b->add_instances(
+    SyntheticInstance->new(name => 'fast', run_timings => [0.0010, 0.0011, 0.0009]),
+    SyntheticInstance->new(name => 'slow', run_timings => [0.0020, 0.0021, 0.0019]),
+  );
+  $b->run;
+
+  my $tbl = $b->summary_table({ ascii => 1 });
+  like($tbl, qr/Name\s+Estimate\s+95% CI\s+p95\s+Outliers\s+Distribution/, 'summary_table header present');
+  like($tbl, qr/fast/, 'summary_table includes fast');
+  like($tbl, qr/slow/, 'summary_table includes slow');
+  like($tbl, qr/Comparisons vs fast:/, 'summary_table includes comparison section');
+  like($tbl, qr/slower/, 'summary_table shows ROPE verdict');
+
+  my ($out, $err) = capture { $b->report(0, { table => 1, ascii => 1 }) };
+  is($out, $tbl, 'report(0, { table => 1 }) delegates to summary_table');
+
+  # Legacy report still works cleanly
+  my ($leg_out, $leg_err) = capture { $b->report() };
+  like($leg_out, qr/fast: Ran 20 iterations/, 'legacy report() remains backward-compatible');
+}

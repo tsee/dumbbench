@@ -19,6 +19,7 @@ lib/Dumbbench/Instance.pm
 lib/Dumbbench/Instance/Cmd.pm
 lib/Dumbbench/Instance/PerlEval.pm
 lib/Dumbbench/Instance/PerlSub.pm
+lib/Dumbbench/Report.pm
 lib/Dumbbench/Result.pm
 lib/Dumbbench/Stats.pm
 LICENSE
@@ -49,6 +50,7 @@ t/090_interleaved_fork.t
 t/100_bdumb.t
 t/110_bdumb_cmpthese.t
 t/120_compare_rope.t
+t/130_reporting.t
 t/lib/SyntheticInstance.pm
 xt/at_000_eval_vs_sub.t
 xt/at_000_external_vs_eval.t

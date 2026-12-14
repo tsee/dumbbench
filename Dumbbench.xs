@@ -5,6 +5,66 @@
 
 #include "ppport.h"
 #include "db_core.h"
+#include "db_stats.h"
+
+static I32
+db_av_len_i32(pTHX_ AV* av)
+{
+  IV len = (IV)av_len(av) + 1;
+  if (len <= 0)
+    return 0;
+  if (len > (IV)2147483647L)
+    croak("Sample size exceeds maximum supported length");
+  return (I32)len;
+}
+
+static void
+db_av_to_doubles(pTHX_ AV* av, double** out, I32* n_out)
+{
+  I32 n = db_av_len_i32(aTHX_ av);
+  double* buf = NULL;
+  I32 i;
+  *out = NULL;
+  *n_out = n;
+  if (n <= 0)
+    return;
+  Newx(buf, n, double);
+  *out = buf;
+  for (i = 0; i < n; ++i) {
+    SV** elem = av_fetch(av, i, 0);
+    SV* sv;
+    if (elem == NULL || *elem == NULL) {
+      Safefree(buf);
+      *out = NULL;
+      croak("Undefined value in sample");
+    }
+    sv = *elem;
+    SvGETMAGIC(sv);
+    if (!SvOK(sv)) {
+      Safefree(buf);
+      *out = NULL;
+      croak("Undefined value in sample");
+    }
+    if (!SvIOK(sv) && !SvNOK(sv) && !SvAMAGIC(sv) && !looks_like_number(sv)) {
+      Safefree(buf);
+      *out = NULL;
+      croak("Non-numeric value in sample");
+    }
+    buf[i] = SvNV(sv);
+  }
+}
+
+static SV*
+db_reg_to_hvref(pTHX_ const db_reg_t* r)
+{
+  HV* hv = newHV();
+  hv_stores(hv, "slope",                    newSVnv(r->slope));
+  hv_stores(hv, "intercept",                newSVnv(r->intercept));
+  hv_stores(hv, "r_squared",                newSVnv(r->r_squared));
+  hv_stores(hv, "max_rel_residual",         newSVnv(r->max_rel_residual));
+  hv_stores(hv, "max_rel_per_iter_residual", newSVnv(r->max_rel_per_iter_residual));
+  return newRV_noinc((SV*)hv);
+}
 
 MODULE = Dumbbench		PACKAGE = Dumbbench
 PROTOTYPES: DISABLE
@@ -104,3 +164,162 @@ black_box(...)
     else {
       XSRETURN(items);
     }
+
+
+MODULE = Dumbbench		PACKAGE = Dumbbench::Stats
+PROTOTYPES: DISABLE
+
+SV*
+ols_fit(x_av, y_av)
+    AV* x_av
+    AV* y_av
+  PREINIT:
+    double *cx = NULL, *cy = NULL;
+    I32 nx, ny;
+    db_reg_t reg;
+    int ok;
+  CODE:
+    ENTER;
+    db_av_to_doubles(aTHX_ x_av, &cx, &nx);
+    SAVEFREEPV(cx);
+    db_av_to_doubles(aTHX_ y_av, &cy, &ny);
+    SAVEFREEPV(cy);
+    if (nx != ny)
+      croak("ols_fit: x and y must have equal length");
+    ok = db_ols_fit(cx, cy, nx, &reg);
+    LEAVE;
+    if (!ok)
+      croak("ols_fit: failed (need >= 2 finite points with non-zero x variance)");
+    RETVAL = db_reg_to_hvref(aTHX_ &reg);
+  OUTPUT: RETVAL
+
+
+SV*
+theil_sen_fit(x_av, y_av)
+    AV* x_av
+    AV* y_av
+  PREINIT:
+    double *cx = NULL, *cy = NULL;
+    I32 nx, ny;
+    db_reg_t reg;
+    int ok;
+  CODE:
+    ENTER;
+    db_av_to_doubles(aTHX_ x_av, &cx, &nx);
+    SAVEFREEPV(cx);
+    db_av_to_doubles(aTHX_ y_av, &cy, &ny);
+    SAVEFREEPV(cy);
+    if (nx != ny)
+      croak("theil_sen_fit: x and y must have equal length");
+    ok = db_theil_sen_fit(cx, cy, nx, &reg);
+    LEAVE;
+    if (!ok)
+      croak("theil_sen_fit: failed (need 2..4096 finite points with distinct x values)");
+    RETVAL = db_reg_to_hvref(aTHX_ &reg);
+  OUTPUT: RETVAL
+
+
+SV*
+classify_outliers(data_av)
+    AV* data_av
+  PREINIT:
+    double* cdata = NULL;
+    I32 n, total_outliers;
+    db_outliers_t out;
+    int ok;
+    HV* hv;
+  CODE:
+    ENTER;
+    db_av_to_doubles(aTHX_ data_av, &cdata, &n);
+    SAVEFREEPV(cdata);
+    ok = db_classify_outliers(cdata, n, &out);
+    LEAVE;
+    if (!ok)
+      croak("classify_outliers: requires non-empty finite sample");
+    total_outliers = out.low_severe + out.low_mild + out.high_mild + out.high_severe;
+    hv = newHV();
+    hv_stores(hv, "q1",             newSVnv(out.q1));
+    hv_stores(hv, "median",         newSVnv(out.median));
+    hv_stores(hv, "q3",             newSVnv(out.q3));
+    hv_stores(hv, "iqr",            newSVnv(out.iqr));
+    hv_stores(hv, "low_severe",     newSViv(out.low_severe));
+    hv_stores(hv, "low_mild",       newSViv(out.low_mild));
+    hv_stores(hv, "high_mild",      newSViv(out.high_mild));
+    hv_stores(hv, "high_severe",    newSViv(out.high_severe));
+    hv_stores(hv, "total_outliers", newSViv(total_outliers));
+    hv_stores(hv, "total_pct",      newSVnv(100.0 * (double)total_outliers / (double)n));
+    RETVAL = newRV_noinc((SV*)hv);
+  OUTPUT: RETVAL
+
+
+SV*
+lag1_autocorr(data_av)
+    AV* data_av
+  PREINIT:
+    double* cdata = NULL;
+    I32 n;
+    double r;
+  CODE:
+    ENTER;
+    db_av_to_doubles(aTHX_ data_av, &cdata, &n);
+    SAVEFREEPV(cdata);
+    r = db_lag1_autocorr(cdata, n);
+    LEAVE;
+    if (DB_ISNAN(r))
+      RETVAL = &PL_sv_undef;
+    else
+      RETVAL = newSVnv(r);
+  OUTPUT: RETVAL
+
+
+SV*
+multimodality_check(data_av)
+    AV* data_av
+  PREINIT:
+    double* cdata = NULL;
+    I32 n;
+    db_multimodality_t mm;
+    int ok;
+    HV* hv;
+  CODE:
+    ENTER;
+    db_av_to_doubles(aTHX_ data_av, &cdata, &n);
+    SAVEFREEPV(cdata);
+    ok = db_multimodality_check(cdata, n, &mm);
+    LEAVE;
+    if (!ok)
+      croak("multimodality_check: sample contains non-finite values");
+    hv = newHV();
+    hv_stores(hv, "bimodality_coeff", newSVnv(mm.bimodality_coeff));
+    hv_stores(hv, "is_multimodal",    newSViv(mm.is_multimodal));
+    RETVAL = newRV_noinc((SV*)hv);
+  OUTPUT: RETVAL
+
+
+SV*
+mann_whitney_u(a_av, b_av)
+    AV* a_av
+    AV* b_av
+  PREINIT:
+    double *ca = NULL, *cb = NULL;
+    I32 na, nb;
+    double ua, ub, umin, pval;
+    int ok;
+    HV* hv;
+  CODE:
+    ENTER;
+    db_av_to_doubles(aTHX_ a_av, &ca, &na);
+    SAVEFREEPV(ca);
+    db_av_to_doubles(aTHX_ b_av, &cb, &nb);
+    SAVEFREEPV(cb);
+    ok = db_mann_whitney_u(ca, na, cb, nb, &ua, &ub, &umin, &pval);
+    LEAVE;
+    if (!ok)
+      croak("mann_whitney_u: requires non-empty finite samples");
+    hv = newHV();
+    hv_stores(hv, "u_stat",  newSVnv(umin));
+    hv_stores(hv, "u_a",     newSVnv(ua));
+    hv_stores(hv, "u_b",     newSVnv(ub));
+    hv_stores(hv, "p_value", newSVnv(pval));
+    RETVAL = newRV_noinc((SV*)hv);
+  OUTPUT: RETVAL

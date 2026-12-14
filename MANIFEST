@@ -3,6 +3,8 @@ bin/dumbbench
 Changes
 db_core.c
 db_core.h
+db_stats.c
+db_stats.h
 Dumbbench.xs
 examples/cmpthese.pl
 examples/negative_rate.pl
@@ -41,6 +43,7 @@ t/030_dumbbench_core.t
 t/040_instances.t
 t/050_cli.t
 t/060_xs_core.t
+t/070_xs_stats.t
 t/100_bdumb.t
 t/110_bdumb_cmpthese.t
 t/lib/SyntheticInstance.pm

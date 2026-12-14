@@ -64,6 +64,7 @@ Advanced / CI Options:
  --rope=F          ROPE practical-significance threshold (default: 0.015).
  --warmup=SEC      Warmup duration in seconds (default: 0.2).
  --samples=N       Fixed sample budget per benchmark.
+ --sizes=N1,N2,... Run parametric scaling benchmarks across sizes (injects \$N in --code or replaces {n} in --cmd).
  --interleaved / --no-interleaved  Toggle interleaved block execution (default: on).
  --fork            Run each measurement sample in an isolated child process.
  --check-governor / --no-check-governor  Warn on non-performance CPU governor/turbo (default: on).
@@ -100,6 +101,7 @@ our $FailOnReg       = 0;
 our $Rope            = 0.015;
 our $WarmupSec       = 0.2;
 our $Samples         = undef;
+our $SizesSpec       = undef;
 our $Interleaved     = 1;
 our $ForkMode        = 0;
 our $CheckGovernor   = 1;
@@ -136,6 +138,7 @@ GetOptions(
   'rope=f'           => \$Rope,
   'warmup=f'         => \$WarmupSec,
   'samples=i'        => \$Samples,
+  'sizes=s'          => \$SizesSpec,
   'interleaved!'     => \$Interleaved,
   'fork'             => \$ForkMode,
   'check-governor!'  => \$CheckGovernor,
@@ -174,6 +177,79 @@ my %bench_opts = (
 $bench_opts{variability_measure} = 'std_dev' if $UseStdDeviation;
 $bench_opts{samples}             = $Samples if defined $Samples;
 $bench_opts{subtract_dry_run}    = 0 if $NoDryRun;
+
+if (defined $SizesSpec) {
+  my @sizes = grep { length } split(/\s*,\s*/, $SizesSpec);
+  die "Invalid --sizes list (need >= 2 positive numbers)\n" unless @sizes >= 2;
+  my (@targets, %spec_by_name);
+  my @names_copy = @Names;
+  if (@CMD) {
+    my $lbl = @names_copy ? shift(@names_copy) : 'cmd';
+    push @targets, [$lbl, sub { }];
+    $spec_by_name{$lbl} = { kind => 'cmd', cmd => join(' ', @CMD) };
+  }
+  if (@Cmds) {
+    my $i = 0;
+    for my $c (@Cmds) {
+      $i++;
+      my $lbl = @names_copy ? shift(@names_copy) : ('cmd' . $i);
+      push @targets, [$lbl, sub { }];
+      $spec_by_name{$lbl} = { kind => 'cmd', cmd => $c };
+    }
+  }
+  if (@Code) {
+    my $i = 0;
+    for my $c (@Code) {
+      $i++;
+      my $lbl = @names_copy ? shift(@names_copy) : ('code' . $i);
+      push @targets, [$lbl, sub { }];
+      $spec_by_name{$lbl} = { kind => 'code', code => $c };
+    }
+  }
+  die "--sizes requires --code, --cmd, or positional command\n" unless @targets;
+
+  require Dumbbench::Scaling;
+  require Dumbbench::Instance::PerlEval;
+  require Dumbbench::Instance::Cmd;
+  my $scaling = Dumbbench::Scaling->new(
+    sizes   => \@sizes,
+    targets => \@targets,
+    %bench_opts,
+    instance_factory => sub {
+      my ($tname, $n) = @_;
+      my $sp = $spec_by_name{$tname};
+      if ($sp->{kind} eq 'code') {
+        return Dumbbench::Instance::PerlEval->new(
+          name => $tname,
+          code => "my \$N = $n; $sp->{code}",
+          (defined $DryRunCmd ? (dry_run_code => $DryRunCmd) : ()),
+        );
+      }
+      my $cmd_str = $sp->{cmd};
+      $cmd_str =~ s/\{n\}/$n/g;
+      return Dumbbench::Instance::Cmd->new(
+        name      => $tname,
+        use_shell => 1,
+        command   => $cmd_str,
+        (defined $DryRunCmd ? (dry_run_command => $DryRunCmd) : ()),
+      );
+    },
+  );
+  $scaling->run;
+  if ($JsonOut) {
+    print $scaling->to_json;
+  }
+  elsif ($CsvOut) {
+    print $scaling->to_csv;
+  }
+  elsif ($MarkdownOut) {
+    $scaling->print_markdown({ ascii => $Ascii, float => $FloatOutput });
+  }
+  else {
+    $scaling->print_summary({ ascii => $Ascii, float => $FloatOutput });
+  }
+  exit(0);
+}
 
 my $bench = Dumbbench->new(%bench_opts);
 
@@ -400,11 +476,12 @@ Select the output format. Use C<--ascii> to force ASCII units/sparklines.
 Save a C<schema_version = 1> JSON baseline or compare the current run against a
 saved baseline using ROPE practical significance (C<--rope=F>, default C<0.015>).
 
-=item B<--warmup=SEC>, B<--samples=N>, B<--interleaved>, B<--fork>, B<--check-governor>
+=item B<--warmup=SEC>, B<--samples=N>, B<--sizes=N1,N2,...>, B<--interleaved>, B<--fork>, B<--check-governor>
 
-Control warmup duration, fixed sample budget, interleaved block execution,
-per-sample child-process C<fork()> isolation, and read-only Linux CPU governor
-diagnostics.
+Control warmup duration, fixed sample budget, parametric input-size scaling
+(injecting C<$N> in C<--code> or substituting C<{n}> in C<--cmd>),
+interleaved block execution, per-sample child-process C<fork()> isolation, and
+read-only Linux CPU governor diagnostics.
 
 =back
 

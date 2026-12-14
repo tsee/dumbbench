@@ -22,6 +22,7 @@ lib/Dumbbench/Instance/PerlEval.pm
 lib/Dumbbench/Instance/PerlSub.pm
 lib/Dumbbench/Report.pm
 lib/Dumbbench/Result.pm
+lib/Dumbbench/Scaling.pm
 lib/Dumbbench/Stats.pm
 LICENSE
 Makefile.PL
@@ -54,6 +55,7 @@ t/120_compare_rope.t
 t/130_reporting.t
 t/140_baselines_cli.t
 t/150_cpu_governor.t
+t/160_scaling.t
 t/lib/SyntheticInstance.pm
 xt/at_000_eval_vs_sub.t
 xt/at_000_external_vs_eval.t

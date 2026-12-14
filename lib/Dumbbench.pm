@@ -623,6 +623,12 @@ sub markdown_table {
   return Dumbbench::Report::markdown_table($self, $opts);
 }
 
+sub scaling {
+  my ($class_or_self, %args) = @_;
+  require Dumbbench::Scaling;
+  return Dumbbench::Scaling->new(%args);
+}
+
 sub cpu_governor_info {
   my ($self, $opts) = @_;
   $opts ||= {};
@@ -1030,6 +1036,13 @@ L<Dumbbench::Report>.
 
 Returns a GitHub Flavored Markdown table with pairwise comparisons and
 warnings. See L<Dumbbench::Report>.
+
+=head2 scaling
+
+  my $s = Dumbbench->scaling(sizes => [10, 100, 1000], code => sub { ... });
+
+Constructs a L<Dumbbench::Scaling> runner for parametric input-size scaling
+benchmarks and asymptotic complexity model fitting.
 
 =head2 compare
 

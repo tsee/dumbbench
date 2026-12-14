@@ -26,6 +26,9 @@ Revision history for Perl module Dumbbench
 	  summary_table, and surface v2 Tukey outlier counts in report().
 	* Add repeatable --cmd, -n/--name labels, and --markdown /
 	  markdown_table() GFM reporting to bin/dumbbench and Dumbbench::Report.
+	* Add Dumbbench::Scaling (and CLI --sizes) for parametric input-size
+	  scaling benchmarks and asymptotic complexity fitting.
+	* Update and expand POD, CLI usage, and README.pod for 0.600.
 
 0.505 2024-10-15T17:43:05Z
 	* fix a Pod problem

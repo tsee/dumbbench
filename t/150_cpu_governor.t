@@ -1,6 +1,7 @@
 use strict;
 use warnings;
 use Test::More tests => 36;
+use File::Basename qw(dirname);
 use File::Path qw(make_path);
 use File::Spec;
 use File::Temp qw(tempdir);
@@ -13,7 +14,7 @@ use SyntheticInstance;
 sub write_sysfs {
   my ($base, $rel, $val) = @_;
   my $full = File::Spec->catfile($base, split('/', $rel));
-  my (undef, $dir, undef) = File::Spec->splitpath($full);
+  my $dir = dirname($full);
   make_path($dir) unless -d $dir;
   open my $fh, '>', $full or die "write $full: $!";
   print {$fh} "$val\n";

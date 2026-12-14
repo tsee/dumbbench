@@ -2,6 +2,7 @@ use strict;
 use warnings;
 use Test::More tests => 17;
 use Capture::Tiny qw(capture);
+use Statistics::CaseResampling qw(with_seed);
 use lib 't/lib';
 use Dumbbench;
 use Dumbbench::Report;
@@ -32,21 +33,21 @@ use SyntheticInstance;
 
 # 3. summary_table() with 2 instances, ROPE comparison, and conditional warnings
 {
-  my $b = Dumbbench->new(samples => 20, warmup_runs => 0, resamples => 300, rope_threshold => 0.02);
+  my $b = Dumbbench->new(samples => 20, warmup_runs => 0, subtract_dry_run => 0, resamples => 300, rope_threshold => 0.02);
   $b->add_instances(
     SyntheticInstance->new(name => 'fast', run_timings => [0.0010, 0.0011, 0.0009]),
     SyntheticInstance->new(name => 'slow', run_timings => [0.0020, 0.0021, 0.0019]),
   );
   $b->run;
 
-  my $tbl = $b->summary_table({ ascii => 1 });
+  my $tbl = with_seed(40201, sub { $b->summary_table({ ascii => 1 }) });
   like($tbl, qr/Name\s+Estimate\s+95% CI\s+p95\s+Outliers\s+Distribution/, 'summary_table header present');
   like($tbl, qr/fast/, 'summary_table includes fast');
   like($tbl, qr/slow/, 'summary_table includes slow');
   like($tbl, qr/Comparisons vs fast:/, 'summary_table includes comparison section');
   like($tbl, qr/slower/, 'summary_table shows ROPE verdict');
 
-  my ($out, $err) = capture { $b->report(0, { table => 1, ascii => 1 }) };
+  my ($out, $err) = with_seed(40201, sub { capture { $b->report(0, { table => 1, ascii => 1 }) } });
   is($out, $tbl, 'report(0, { table => 1 }) delegates to summary_table');
 
   # Legacy report still works cleanly

@@ -45,6 +45,7 @@ t/050_cli.t
 t/060_xs_core.t
 t/070_xs_stats.t
 t/080_harness_v2.t
+t/090_interleaved_fork.t
 t/100_bdumb.t
 t/110_bdumb_cmpthese.t
 t/lib/SyntheticInstance.pm

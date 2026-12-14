@@ -2,6 +2,7 @@ package Dumbbench;
 use strict;
 use warnings;
 use Carp ();
+use Config ();
 use Time::HiRes ();
 
 our $VERSION = '0.600';
@@ -39,6 +40,9 @@ use Class::XSAccessor {
     trim
     float
     use_xs_loop
+    interleaved
+    stopping
+    isolation
   )],
   accessors => [qw(verbosity)],
 };
@@ -70,6 +74,10 @@ sub new {
       trim                       => 0.05,
       float                      => 0,
       use_xs_loop                => 1,
+      interleaved                => 1,
+      stopping                   => undef,
+      isolation                  => 'in_process',
+      _ran_interleaved           => 0,
       _explicit_subtract_dry_run => exists($args{subtract_dry_run}) ? 1 : 0,
       _legacy_stats_mode         => (exists($args{variability_measure}) || exists($args{outlier_rejection})) ? 1 : 0,
       %args,
@@ -82,6 +90,15 @@ sub new {
     foreach my $instance (@inst) {
       push @{$self->{instances}}, $instance->new;
     }
+  }
+
+  if ($self->isolation eq 'fork') {
+    if ($^O eq 'MSWin32' || !$Config::Config{d_fork}) {
+      Carp::croak("isolation => 'fork' is not supported on this platform");
+    }
+  }
+  elsif ($self->isolation ne 'in_process') {
+    Carp::croak("Invalid isolation mode '" . $self->isolation . "' (expected 'in_process' or 'fork')");
   }
 
   if (not defined($self->samples) and $self->target_abs_precision <= 0 and $self->target_rel_precision <= 0) {
@@ -120,11 +137,172 @@ sub run {
   $self->run_timings;
 }
 
+sub _measure_one {
+  my ($self, $instance, $dry) = @_;
+  if (!$dry && $self->isolation eq 'fork') {
+    pipe(my $rfh, my $wfh) or Carp::croak("pipe failed: $!");
+    my $pid = fork();
+    if (!defined $pid) {
+      close $rfh;
+      close $wfh;
+      Carp::croak("fork failed: $!");
+    }
+    if ($pid == 0) {
+      close $rfh;
+      my $t = $instance->single_run();
+      print {$wfh} "$t\n";
+      close $wfh;
+      CORE::exit(0);
+    }
+    close $wfh;
+    my $line = <$rfh>;
+    close $rfh;
+    waitpid($pid, 0);
+    Carp::croak("forked child did not return a timing") unless defined $line;
+    chomp $line;
+    return 0.0 + $line;
+  }
+  return $dry ? $instance->single_dry_run() : $instance->single_run();
+}
+
+sub _prepare_instance {
+  my ($self, $instance) = @_;
+  if ($instance->can('use_xs_loop')) {
+    $instance->use_xs_loop($self->use_xs_loop);
+  }
+  if ($instance->can('calibrate_batch') && !$instance->batch_fit) {
+    $instance->calibrate_batch();
+  }
+  $self->_run_warmup($instance, 0);
+}
+
+sub _finalize_instance_v2 {
+  my ($self, $instance, $timings, $hit_max) = @_;
+  my $n = scalar(@$timings);
+  my $stats = Dumbbench::Stats->new(data => $timings);
+  my $se = ($n > 1) ? ($stats->std_dev / sqrt($n)) : 0.0;
+  my $result = $self->_build_result_v2($instance, $timings, 0, $stats->mean, $se, $n, $hit_max);
+  $instance->{timings} = $timings;
+  if (defined($instance->dry_result) && $self->_should_dry_run($instance)) {
+    my $sub = $result - $instance->dry_result;
+    if ($sub->raw_number > 0) {
+      $sub->{_dbr_v2} = $result->{_dbr_v2};
+      $result = $sub;
+    }
+    else {
+      push @{$result->warnings}, 'Dry-run subtraction produced non-positive timing; keeping unsubtracted estimate';
+    }
+  }
+  $instance->result($result);
+}
+
+sub _collect_interleaved {
+  my ($self, $instances, $n_per_instance) = @_;
+  my %buf = map { $_ => [] } (0 .. $#$instances);
+  for my $blk (0 .. $n_per_instance - 1) {
+    my @order = ($blk % 2 == 0) ? (0 .. $#$instances) : reverse(0 .. $#$instances);
+    for my $idx (@order) {
+      push @{$buf{$idx}}, $self->_measure_one($instances->[$idx], 0);
+    }
+  }
+  $self->{_ran_interleaved} = (@$instances >= 2) ? 1 : 0;
+  return map { $buf{$_} } (0 .. $#$instances);
+}
+
+sub _estimate_two_stage_n {
+  my ($self, $pilot) = @_;
+  return $self->initial_runs if @$pilot < 2;
+  require Statistics::CaseResampling;
+  my $stats = Dumbbench::Stats->new(data => $pilot);
+  my $med = $stats->median;
+  my $sd  = $stats->mad_dev;
+  $sd = $stats->std_dev if $sd <= 0;
+  my $target = 0;
+  if ($self->target_abs_precision > 0) {
+    $target = $self->target_abs_precision;
+  }
+  if ($self->target_rel_precision > 0 && $med > 0) {
+    my $rel_t = $self->target_rel_precision * $med;
+    $target = ($target > 0 && $target < $rel_t) ? $target : $rel_t;
+  }
+  my $n_req = $self->initial_runs;
+  if ($target > 0 && $sd > 0) {
+    my $z = Statistics::CaseResampling::alpha_to_nsigma(1.0 - $self->confidence);
+    my $est = int(($z * $sd / $target) ** 2 + 0.999999);
+    $n_req = $est if $est > $n_req;
+  }
+  $n_req = $self->max_iterations if $n_req > $self->max_iterations;
+  $n_req = 1 if $n_req < 1;
+  return $n_req;
+}
+
 sub run_timings {
   my $self = shift;
   $self->{started} = 1;
-  foreach my $instance ($self->instances) {
-    next if $instance->result;
+  my @todo = grep { !$_->result } $self->instances;
+  return unless @todo;
+
+  my $mode = $self->stopping;
+  if (!defined $mode) {
+    if (defined $self->samples) {
+      $mode = 'fixed';
+    }
+    elsif ($self->{_legacy_stats_mode}) {
+      $mode = 'legacy';
+    }
+    else {
+      $mode = 'two_stage';
+    }
+  }
+
+  if ($mode eq 'fixed' || defined($self->samples)) {
+    my $n = defined($self->samples) ? $self->samples : $self->initial_runs;
+    $self->_prepare_instance($_) for @todo;
+    if ($self->interleaved && @todo >= 2) {
+      my @lists = $self->_collect_interleaved(\@todo, $n);
+      for my $i (0 .. $#todo) {
+        $self->_finalize_instance_v2($todo[$i], $lists[$i], 0);
+      }
+    }
+    else {
+      for my $inst (@todo) {
+        my @timings;
+        push @timings, $self->_measure_one($inst, 0) for (1 .. $n);
+        $self->_finalize_instance_v2($inst, \@timings, 0);
+      }
+    }
+    return;
+  }
+
+  if ($mode eq 'two_stage') {
+    my $n_pilot = $self->initial_runs;
+    my $n_req = $n_pilot;
+    for my $inst (@todo) {
+      $self->_prepare_instance($inst);
+      my @pilot;
+      push @pilot, $self->_measure_one($inst, 0) for (1 .. $n_pilot);
+      $inst->pilot_runs($n_pilot);
+      my $req = $self->_estimate_two_stage_n(\@pilot);
+      $n_req = $req if $req > $n_req;
+    }
+    my $hit_max = ($n_req >= $self->max_iterations) ? 1 : 0;
+    if ($self->interleaved && @todo >= 2) {
+      my @lists = $self->_collect_interleaved(\@todo, $n_req);
+      for my $i (0 .. $#todo) {
+        $self->_finalize_instance_v2($todo[$i], $lists[$i], $hit_max);
+      }
+    }
+    else {
+      for my $inst (@todo) {
+        my @timings;
+        push @timings, $self->_measure_one($inst, 0) for (1 .. $n_req);
+        $self->_finalize_instance_v2($inst, \@timings, $hit_max);
+      }
+    }
+    return;
+  }
+
+  foreach my $instance (@todo) {
     $self->_run($instance);
   }
 }
@@ -324,34 +502,12 @@ sub _run {
   print "${name}Running initial timing for warming up the cache...\n" if $V;
   $self->_run_warmup($instance, $dry);
 
+  my $n_loop_cnt = $dry ? 0 : 0;
   my @timings;
-  my $fixed_samples = (!$dry && defined($self->samples)) ? $self->samples : undef;
-  if (defined $fixed_samples) {
-    print "${name}Running $fixed_samples fixed timings...\n" if $V;
-    for (1 .. $fixed_samples) {
-      push @timings, $instance->single_run();
-    }
-    my $stats = Dumbbench::Stats->new(data => \@timings);
-    my $result = $self->_build_result_v2($instance, \@timings, 0, $stats->mean, $stats->std_dev / sqrt($fixed_samples), $fixed_samples, 0);
-    $instance->{timings} = \@timings;
-    if (defined($instance->dry_result) && $self->_should_dry_run($instance)) {
-      my $sub = $result - $instance->dry_result;
-      if ($sub->raw_number > 0) {
-        $sub->{_dbr_v2} = $result->{_dbr_v2};
-        $result = $sub;
-      }
-      else {
-        push @{$result->warnings}, 'Dry-run subtraction produced non-positive timing; keeping unsubtracted estimate';
-      }
-    }
-    $instance->result($result);
-    return;
-  }
-
   print "${name}Running $initial_timings initial timings...\n" if $V;
   foreach (1..$initial_timings) {
     print "${name}Running timing $_...\n" if $V > 1;
-    push @timings, ($dry ? $instance->single_dry_run() : $instance->single_run());
+    push @timings, $self->_measure_one($instance, $dry);
   }
 
   print "${name}Iterating until target precision reached...\n" if $V;

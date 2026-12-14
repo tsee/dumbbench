@@ -117,6 +117,31 @@ sub batch_fit {
   return $self->_v2->{batch_fit};
 }
 
+sub cpu_info {
+  my $self = shift;
+  return $self->_v2->{cpu};
+}
+
+sub cpu_time {
+  my $c = shift->cpu_info;
+  return $c ? $c->{cpu_time} : undef;
+}
+
+sub user_time {
+  my $c = shift->cpu_info;
+  return $c ? $c->{user_time} : undef;
+}
+
+sub sys_time {
+  my $c = shift->cpu_info;
+  return $c ? $c->{sys_time} : undef;
+}
+
+sub cpu_ratio {
+  my $c = shift->cpu_info;
+  return $c ? $c->{cpu_ratio} : undef;
+}
+
 sub warnings {
   my $self = shift;
   return $self->_v2->{warnings} || [];
@@ -149,6 +174,9 @@ sub to_hashref {
   };
   if ($self->batch_fit) {
     $h->{batch_fit} = $self->batch_fit;
+  }
+  if ($self->cpu_info) {
+    $h->{cpu} = $self->cpu_info;
   }
   return $h;
 }
@@ -204,6 +232,11 @@ Hashref with C<p05>, C<p25>, C<p50>, C<p75>, C<p95>, and C<p99>.
 =item B<outliers> / B<autocorr> / B<multimodality> / B<batch_fit> / B<warnings>
 
 Diagnostic structures and plain-English warning messages.
+
+=item B<cpu_time> / B<user_time> / B<sys_time> / B<cpu_ratio> / B<cpu_info>
+
+Aggregate CPU accounting metrics (seconds and CPU/wall utilization ratio)
+when available on the host OS.
 
 =item B<as_number_with_error> / B<to_hashref>
 

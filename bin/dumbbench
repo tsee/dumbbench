@@ -68,6 +68,8 @@ Advanced / CI Options:
  --interleaved / --no-interleaved  Toggle interleaved block execution (default: on).
  --fork            Run each measurement sample in an isolated child process.
  --check-governor / --no-check-governor  Warn on non-performance CPU governor/turbo (default: on).
+ --show-cpu        Include CPU% utilization column in --summary/--markdown.
+ --track-cpu / --no-track-cpu  Track aggregate CPU time alongside wall time (default: on).
 USAGE
   exit(1);
 }
@@ -105,6 +107,8 @@ our $SizesSpec       = undef;
 our $Interleaved     = 1;
 our $ForkMode        = 0;
 our $CheckGovernor   = 1;
+our $TrackCpu        = 1;
+our $ShowCpu         = 0;
 
 Getopt::Long::Configure('bundling');
 GetOptions(
@@ -142,6 +146,8 @@ GetOptions(
   'interleaved!'     => \$Interleaved,
   'fork'             => \$ForkMode,
   'check-governor!'  => \$CheckGovernor,
+  'track-cpu!'       => \$TrackCpu,
+  'show-cpu'         => \$ShowCpu,
 );
 
 if ($RawOutput) {
@@ -173,6 +179,7 @@ my %bench_opts = (
   interleaved          => $Interleaved,
   isolation            => ($ForkMode ? 'fork' : 'in_process'),
   check_cpu_governor   => ($PinFrequency ? 0 : $CheckGovernor),
+  track_cpu            => $TrackCpu,
 );
 $bench_opts{variability_measure} = 'std_dev' if $UseStdDeviation;
 $bench_opts{samples}             = $Samples if defined $Samples;
@@ -350,11 +357,11 @@ elsif ($CsvOut) {
 }
 elsif ($MarkdownOut) {
   require Dumbbench::Report;
-  Dumbbench::Report::print_markdown($bench, { ascii => $Ascii, float => $FloatOutput });
+  Dumbbench::Report::print_markdown($bench, { ascii => $Ascii, float => $FloatOutput, show_cpu => $ShowCpu });
 }
 elsif ($Summary) {
   require Dumbbench::Report;
-  Dumbbench::Report::print_summary($bench, { ascii => $Ascii, float => $FloatOutput });
+  Dumbbench::Report::print_summary($bench, { ascii => $Ascii, float => $FloatOutput, show_cpu => $ShowCpu });
 }
 else {
   $bench->report($RawOutput, { float => $FloatOutput } );

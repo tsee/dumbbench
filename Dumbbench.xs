@@ -108,6 +108,65 @@ _xs_clock_source(...)
   OUTPUT: RETVAL
 
 
+int
+_xs_cpu_clock_available(...)
+  PREINIT:
+    int scope = DB_CPU_SCOPE_THREAD;
+  CODE:
+    if (items > 1)
+      croak("Usage: _xs_cpu_clock_available([$scope])");
+    if (items == 1)
+      scope = (int)SvIV(ST(0));
+    RETVAL = db_cpu_clock_available(scope);
+  OUTPUT: RETVAL
+
+
+double
+_xs_cpu_clock_resolution_ns(...)
+  PREINIT:
+    int scope = DB_CPU_SCOPE_THREAD;
+  CODE:
+    if (items > 1)
+      croak("Usage: _xs_cpu_clock_resolution_ns([$scope])");
+    if (items == 1)
+      scope = (int)SvIV(ST(0));
+    RETVAL = db_cpu_clock_resolution_ns(scope);
+  OUTPUT: RETVAL
+
+
+const char*
+_xs_cpu_clock_source(...)
+  PREINIT:
+    int scope = DB_CPU_SCOPE_THREAD;
+  CODE:
+    if (items > 1)
+      croak("Usage: _xs_cpu_clock_source([$scope])");
+    if (items == 1)
+      scope = (int)SvIV(ST(0));
+    RETVAL = db_cpu_clock_source_name(scope);
+  OUTPUT: RETVAL
+
+
+void
+_xs_cpu_now(...)
+  PREINIT:
+    int scope = DB_CPU_SCOPE_THREAD;
+    db_cpu_sample_t s;
+  PPCODE:
+    if (items > 1)
+      croak("Usage: _xs_cpu_now([$scope])");
+    if (items == 1)
+      scope = (int)SvIV(ST(0));
+    if (!db_cpu_now(scope, &s)) {
+      XSRETURN_EMPTY;
+    }
+    EXTEND(SP, 3);
+    PUSHs(sv_2mortal(newSVnv(s.total_sec)));
+    PUSHs(s.user_sec >= 0.0 ? sv_2mortal(newSVnv(s.user_sec)) : &PL_sv_undef);
+    PUSHs(s.sys_sec  >= 0.0 ? sv_2mortal(newSVnv(s.sys_sec))  : &PL_sv_undef);
+    XSRETURN(3);
+
+
 double
 _xs_time_sub(code_sv, n, ...)
     SV* code_sv

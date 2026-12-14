@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 17;
+use Test::More tests => 23;
 use Dumbbench qw(black_box);
 
 # 1. Native monotonic clock
@@ -62,4 +62,25 @@ use Dumbbench qw(black_box);
   # Reference passthrough
   my $ref = { k => 'v' };
   is(black_box($ref), $ref, 'black_box preserves reference identity');
+}
+
+# 4. CPU-time XS primitives
+{
+  my $avail = Dumbbench::_xs_cpu_clock_available(0);
+  ok(defined($avail) && ($avail == 0 || $avail == 1), '_xs_cpu_clock_available(0) returns boolean');
+  my $src = Dumbbench::_xs_cpu_clock_source(0);
+  ok(defined($src) && length($src) > 0, "_xs_cpu_clock_source(0) returns '$src'");
+  my $res = Dumbbench::_xs_cpu_clock_resolution_ns(0);
+  ok(defined($res) && $res >= 0, '_xs_cpu_clock_resolution_ns(0) returns non-negative number');
+
+  SKIP: {
+    skip 'Thread CPU clock unavailable on this platform', 3 unless $avail;
+    my @c0 = Dumbbench::_xs_cpu_now(0);
+    is(scalar(@c0), 3, '_xs_cpu_now(0) returns 3 values');
+    my $sum = 0;
+    $sum += $_ for 1 .. 50000;
+    my @c1 = Dumbbench::_xs_cpu_now(0);
+    cmp_ok($c0[0], '>=', 0, '_xs_cpu_now total_sec >= 0');
+    cmp_ok($c1[0], '>=', $c0[0], '_xs_cpu_now is monotonically non-decreasing');
+  }
 }

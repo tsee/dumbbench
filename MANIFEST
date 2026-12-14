@@ -56,6 +56,7 @@ t/130_reporting.t
 t/140_baselines_cli.t
 t/150_cpu_governor.t
 t/160_scaling.t
+t/170_cpu_time.t
 t/lib/SyntheticInstance.pm
 xt/at_000_eval_vs_sub.t
 xt/at_000_external_vs_eval.t

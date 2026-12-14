@@ -45,6 +45,8 @@ use Class::XSAccessor {
     isolation
     rope_threshold
     check_cpu_governor
+    track_cpu
+    cpu_warnings
   )],
   accessors => [qw(verbosity)],
 };
@@ -81,6 +83,8 @@ sub new {
       isolation                  => 'in_process',
       rope_threshold             => 0.015,
       check_cpu_governor         => 1,
+      track_cpu                  => 1,
+      cpu_warnings               => 1,
       _ran_interleaved           => 0,
       _explicit_subtract_dry_run => exists($args{subtract_dry_run}) ? 1 : 0,
       _legacy_stats_mode         => (exists($args{variability_measure}) || exists($args{outlier_rejection})) ? 1 : 0,
@@ -141,8 +145,39 @@ sub run {
   $self->run_timings;
 }
 
-sub _measure_one {
+sub _cpu_scope_for_instance {
+  my ($self, $instance) = @_;
+  return undef unless $self->track_cpu;
+  if ($instance->isa('Dumbbench::Instance::Cmd')) {
+    return _xs_cpu_clock_available(2) ? 2 : undef;
+  }
+  if ($instance->isa('Dumbbench::Instance::PerlSub')
+      || $instance->isa('Dumbbench::Instance::PerlEval')) {
+    return _xs_cpu_clock_available(0) ? 0 : undef;
+  }
+  return undef;
+}
+
+sub _new_cpu_accum {
   my ($self, $instance, $dry) = @_;
+  return undef if $dry;
+  my $scope = $self->_cpu_scope_for_instance($instance);
+  return undef unless defined $scope;
+  return {
+    scope               => $scope,
+    clock_source        => _xs_cpu_clock_source($scope),
+    clock_resolution_ns => _xs_cpu_clock_resolution_ns($scope),
+    total_wall          => 0.0,
+    total_cpu           => 0.0,
+    total_user          => 0.0,
+    total_sys           => 0.0,
+    have_user_sys       => 1,
+    count               => 0,
+  };
+}
+
+sub _measure_one {
+  my ($self, $instance, $dry, $accum) = @_;
   if (!$dry && $self->isolation eq 'fork') {
     pipe(my $rfh, my $wfh) or Carp::croak("pipe failed: $!");
     my $pid = fork();
@@ -153,8 +188,23 @@ sub _measure_one {
     }
     if ($pid == 0) {
       close $rfh;
-      my $t = $instance->single_run();
-      print {$wfh} "$t\n";
+      my $scope = $accum ? $accum->{scope} : undef;
+      my @c0 = defined($scope) ? _xs_cpu_now($scope) : ();
+      my $w0 = _xs_clock_now();
+      my $t  = $instance->single_run();
+      my $w1 = _xs_clock_now();
+      my @c1 = (defined($scope) && @c0) ? _xs_cpu_now($scope) : ();
+      my $dw = $w1 - $w0;
+      my ($dc, $du, $ds) = ('', '', '');
+      if (@c0 && @c1) {
+        $dc = $c1[0] - $c0[0];
+        $dc = 0.0 if $dc < 0.0;
+        if (defined($c0[1]) && defined($c1[1]) && defined($c0[2]) && defined($c1[2])) {
+          $du = $c1[1] - $c0[1]; $du = 0.0 if $du < 0.0;
+          $ds = $c1[2] - $c0[2]; $ds = 0.0 if $ds < 0.0;
+        }
+      }
+      print {$wfh} "$t\t$dw\t$dc\t$du\t$ds\n";
       close $wfh;
       CORE::exit(0);
     }
@@ -164,8 +214,49 @@ sub _measure_one {
     waitpid($pid, 0);
     Carp::croak("forked child did not return a timing") unless defined $line;
     chomp $line;
-    return 0.0 + $line;
+    my ($t, $dw, $dc, $du, $ds) = split(/\t/, $line, -1);
+    if ($accum && defined($dw) && length($dw) && defined($dc) && length($dc)) {
+      $accum->{total_wall} += $dw;
+      $accum->{total_cpu}  += $dc;
+      $accum->{count}++;
+      if (defined($du) && length($du) && defined($ds) && length($ds)) {
+        $accum->{total_user} += $du;
+        $accum->{total_sys}  += $ds;
+      }
+      else {
+        $accum->{have_user_sys} = 0;
+      }
+    }
+    return 0.0 + $t;
   }
+
+  if ($accum) {
+    my $scope = $accum->{scope};
+    my @c0 = _xs_cpu_now($scope);
+    my $w0 = _xs_clock_now();
+    my $t  = $dry ? $instance->single_dry_run() : $instance->single_run();
+    my $w1 = _xs_clock_now();
+    my @c1 = @c0 ? _xs_cpu_now($scope) : ();
+    if (@c0 && @c1) {
+      my $dw = $w1 - $w0;
+      my $dc = $c1[0] - $c0[0];
+      $dc = 0.0 if $dc < 0.0;
+      $accum->{total_wall} += $dw;
+      $accum->{total_cpu}  += $dc;
+      $accum->{count}++;
+      if (defined($c0[1]) && defined($c1[1]) && defined($c0[2]) && defined($c1[2])) {
+        my $du = $c1[1] - $c0[1]; $du = 0.0 if $du < 0.0;
+        my $ds = $c1[2] - $c0[2]; $ds = 0.0 if $ds < 0.0;
+        $accum->{total_user} += $du;
+        $accum->{total_sys}  += $ds;
+      }
+      else {
+        $accum->{have_user_sys} = 0;
+      }
+    }
+    return $t;
+  }
+
   return $dry ? $instance->single_dry_run() : $instance->single_run();
 }
 
@@ -181,11 +272,11 @@ sub _prepare_instance {
 }
 
 sub _finalize_instance_v2 {
-  my ($self, $instance, $timings, $hit_max) = @_;
+  my ($self, $instance, $timings, $hit_max, $accum) = @_;
   my $n = scalar(@$timings);
   my $stats = Dumbbench::Stats->new(data => $timings);
   my $se = ($n > 1) ? ($stats->std_dev / sqrt($n)) : 0.0;
-  my $result = $self->_build_result_v2($instance, $timings, 0, $stats->mean, $se, $n, $hit_max);
+  my $result = $self->_build_result_v2($instance, $timings, 0, $stats->mean, $se, $n, $hit_max, $accum);
   $instance->{timings} = $timings;
   if (defined($instance->dry_result) && $self->_should_dry_run($instance)) {
     my $sub = $result - $instance->dry_result;
@@ -202,12 +293,13 @@ sub _finalize_instance_v2 {
 }
 
 sub _collect_interleaved {
-  my ($self, $instances, $n_per_instance) = @_;
+  my ($self, $instances, $n_per_instance, $accums) = @_;
   my %buf = map { $_ => [] } (0 .. $#$instances);
   for my $blk (0 .. $n_per_instance - 1) {
     my @order = ($blk % 2 == 0) ? (0 .. $#$instances) : reverse(0 .. $#$instances);
     for my $idx (@order) {
-      push @{$buf{$idx}}, $self->_measure_one($instances->[$idx], 0);
+      my $ac = $accums ? $accums->[$idx] : undef;
+      push @{$buf{$idx}}, $self->_measure_one($instances->[$idx], 0, $ac);
     }
   }
   $self->{_ran_interleaved} = (@$instances >= 2) ? 1 : 0;
@@ -263,17 +355,18 @@ sub run_timings {
   if ($mode eq 'fixed' || defined($self->samples)) {
     my $n = defined($self->samples) ? $self->samples : $self->initial_runs;
     $self->_prepare_instance($_) for @todo;
+    my @accums = map { $self->_new_cpu_accum($_, 0) } @todo;
     if ($self->interleaved && @todo >= 2) {
-      my @lists = $self->_collect_interleaved(\@todo, $n);
+      my @lists = $self->_collect_interleaved(\@todo, $n, \@accums);
       for my $i (0 .. $#todo) {
-        $self->_finalize_instance_v2($todo[$i], $lists[$i], 0);
+        $self->_finalize_instance_v2($todo[$i], $lists[$i], 0, $accums[$i]);
       }
     }
     else {
-      for my $inst (@todo) {
+      for my $i (0 .. $#todo) {
         my @timings;
-        push @timings, $self->_measure_one($inst, 0) for (1 .. $n);
-        $self->_finalize_instance_v2($inst, \@timings, 0);
+        push @timings, $self->_measure_one($todo[$i], 0, $accums[$i]) for (1 .. $n);
+        $self->_finalize_instance_v2($todo[$i], \@timings, 0, $accums[$i]);
       }
     }
     return;
@@ -291,17 +384,18 @@ sub run_timings {
       $n_req = $req if $req > $n_req;
     }
     my $hit_max = ($n_req >= $self->max_iterations) ? 1 : 0;
+    my @accums = map { $self->_new_cpu_accum($_, 0) } @todo;
     if ($self->interleaved && @todo >= 2) {
-      my @lists = $self->_collect_interleaved(\@todo, $n_req);
+      my @lists = $self->_collect_interleaved(\@todo, $n_req, \@accums);
       for my $i (0 .. $#todo) {
-        $self->_finalize_instance_v2($todo[$i], $lists[$i], $hit_max);
+        $self->_finalize_instance_v2($todo[$i], $lists[$i], $hit_max, $accums[$i]);
       }
     }
     else {
-      for my $inst (@todo) {
+      for my $i (0 .. $#todo) {
         my @timings;
-        push @timings, $self->_measure_one($inst, 0) for (1 .. $n_req);
-        $self->_finalize_instance_v2($inst, \@timings, $hit_max);
+        push @timings, $self->_measure_one($todo[$i], 0, $accums[$i]) for (1 .. $n_req);
+        $self->_finalize_instance_v2($todo[$i], \@timings, $hit_max, $accums[$i]);
       }
     }
     return;
@@ -372,7 +466,7 @@ sub _run_warmup {
 }
 
 sub _build_result_v2 {
-  my ($self, $instance, $timings, $dry, $legacy_mean, $legacy_sigma, $n_good, $hit_max) = @_;
+  my ($self, $instance, $timings, $dry, $legacy_mean, $legacy_sigma, $n_good, $hit_max, $accum) = @_;
   require Statistics::CaseResampling;
 
   my $n = scalar(@$timings);
@@ -436,6 +530,45 @@ sub _build_result_v2 {
     push @warnings, 'Reached maximum number of iterations before target precision';
   }
 
+  my $cpu_info;
+  if (!$dry && $accum && $accum->{count} > 0 && $accum->{total_wall} > 0) {
+    my $est = $ci->{estimate};
+    my $ratio = $accum->{total_cpu} / $accum->{total_wall};
+    my $cpu_est = $est * $ratio;
+    my ($u_est, $s_est);
+    if ($accum->{have_user_sys} && $accum->{total_cpu} > 0) {
+      $u_est = $cpu_est * ($accum->{total_user} / $accum->{total_cpu});
+      $s_est = $cpu_est * ($accum->{total_sys}  / $accum->{total_cpu});
+    }
+    elsif ($accum->{have_user_sys}) {
+      $u_est = 0.0;
+      $s_est = 0.0;
+    }
+    my @scope_names = qw(thread process children);
+    $cpu_info = {
+      cpu_time                => $cpu_est,
+      user_time               => $u_est,
+      sys_time                => $s_est,
+      cpu_ratio               => $ratio,
+      scope                   => $scope_names[$accum->{scope}] || 'thread',
+      clock_source            => $accum->{clock_source},
+      clock_resolution_ns     => $accum->{clock_resolution_ns},
+      total_wall_time         => $accum->{total_wall},
+      total_cpu_time          => $accum->{total_cpu},
+    };
+    my $res_sec = ($accum->{clock_resolution_ns} || 0) * 1e-9;
+    if ($self->cpu_warnings
+        && !$instance->isa('Dumbbench::Instance::Cmd')
+        && $accum->{total_wall} >= 0.05
+        && $accum->{total_wall} >= 5.0 * $res_sec
+        && $ratio < 0.50) {
+      push @warnings, sprintf(
+        'Low CPU utilization (%.0f%% of wall time); benchmark may be I/O-bound, sleeping, or experiencing CPU contention',
+        $ratio * 100.0
+      );
+    }
+  }
+
   my $v2 = {
     estimator     => $self->estimator,
     raw_samples   => [@$timings],
@@ -449,6 +582,7 @@ sub _build_result_v2 {
     autocorr      => $autocorr,
     multimodality => $mm,
     batch_fit     => $bfit,
+    cpu           => $cpu_info,
     warnings      => \@warnings,
   };
 

@@ -29,6 +29,9 @@ Revision history for Perl module Dumbbench
 	* Add Dumbbench::Scaling (and CLI --sizes) for parametric input-size
 	  scaling benchmarks and asymptotic complexity fitting.
 	* Update and expand POD, CLI usage, and README.pod for 0.600.
+	* Add portable XS aggregate CPU-time tracking (cpu_time, user_time,
+	  sys_time, cpu_ratio, --show-cpu, --no-track-cpu) and low-CPU
+	  utilization diagnostics.
 
 0.505 2024-10-15T17:43:05Z
 	* fix a Pod problem

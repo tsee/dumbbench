@@ -96,7 +96,8 @@ sub summary_table {
   my @instances = $bench->instances;
   return '' unless @instances;
 
-  my @headers = ('Name', 'Estimate', '95% CI', 'p95', 'Outliers', 'Distribution');
+  my $show_cpu = $opts->{show_cpu} ? 1 : 0;
+  my @headers = ('Name', 'Estimate', '95% CI', 'p95', 'Outliers', ($show_cpu ? ('CPU%') : ()), 'Distribution');
   my @rows;
   my @warnings;
 
@@ -123,7 +124,13 @@ sub summary_table {
       : '0/' . $n;
     my $spk = @$raw ? sparkline($raw, { ascii => $ascii, bins => 14 }) : '';
 
-    push @rows, [$name, $est_s, $ci_s, $p95_s, $out_s, $spk];
+    my @row = ($name, $est_s, $ci_s, $p95_s, $out_s);
+    if ($show_cpu) {
+      my $ratio = $res->can('cpu_ratio') ? $res->cpu_ratio : undef;
+      push @row, defined($ratio) ? sprintf('%.0f%%', $ratio * 100.0) : '-';
+    }
+    push @row, $spk;
+    push @rows, \@row;
 
     for my $w (@{$res->warnings}) {
       push @warnings, "$name: Warning: $w";
@@ -206,6 +213,7 @@ sub markdown_table {
   my @instances = $bench->instances;
   return '' unless @instances;
 
+  my $show_cpu = $opts->{show_cpu} ? 1 : 0;
   my @rows;
   my @warnings;
   for my $inst (@instances) {
@@ -229,14 +237,20 @@ sub markdown_table {
       ? sprintf('%d/%d', $outl->{total_outliers}, $n)
       : '0/' . $n;
 
-    push @rows, [$name, $est_s, $ci_s, $p95_s, $out_s];
+    my @row = ($name, $est_s, $ci_s, $p95_s, $out_s);
+    if ($show_cpu) {
+      my $ratio = $res->can('cpu_ratio') ? $res->cpu_ratio : undef;
+      push @row, defined($ratio) ? sprintf('%.0f%%', $ratio * 100.0) : '-';
+    }
+    push @rows, \@row;
     for my $w (@{$res->warnings}) {
       push @warnings, "$name: Warning: $w";
     }
   }
 
-  my $out = "| Name | Estimate | 95% CI | p95 | Outliers |\n";
-  $out   .= "| :--- | ---: | ---: | ---: | ---: |\n";
+  my $out = $show_cpu
+    ? "| Name | Estimate | 95% CI | p95 | Outliers | CPU% |\n| :--- | ---: | ---: | ---: | ---: | ---: |\n"
+    : "| Name | Estimate | 95% CI | p95 | Outliers |\n| :--- | ---: | ---: | ---: | ---: |\n";
   for my $r (@rows) {
     $out .= '| ' . join(' | ', @$r) . " |\n";
   }

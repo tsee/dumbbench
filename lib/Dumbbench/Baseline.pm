@@ -50,6 +50,8 @@ sub capture_environment {
     perl_hash_seed      => $ENV{PERL_HASH_SEED},
     clock_source        => Dumbbench::_xs_clock_source(),
     clock_resolution_ns => Dumbbench::_xs_clock_resolution_ns(),
+    cpu_clock_source    => Dumbbench::_xs_cpu_clock_available(0) ? Dumbbench::_xs_cpu_clock_source(0) : undef,
+    cpu_clock_resolution_ns => Dumbbench::_xs_cpu_clock_available(0) ? Dumbbench::_xs_cpu_clock_resolution_ns(0) : undef,
     isolation_mode      => ($bench && $bench->can('isolation')) ? $bench->isolation : 'in_process',
   };
 }

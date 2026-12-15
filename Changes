@@ -1,6 +1,6 @@
 Revision history for Perl module Dumbbench
 
-0.600 2026-12-14T13:45:00Z
+0.600 Not Released
 	* Upgrade Dumbbench to C/XS with native monotonic clock, call_sv()
 	  timing loop, and black_box() sink.
 	* Add C/XS diagnostics (OLS/Theil-Sen regression, Tukey outlier

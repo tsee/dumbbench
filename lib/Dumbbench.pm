@@ -1099,6 +1099,8 @@ B<Measurement & Statistical Options (0.600+):>
   isolation            => 'in_process', # 'in_process' or 'fork' (Unix d_fork only)
   use_xs_loop          => 1,         # use XS call_sv loop in PerlSub
   check_cpu_governor   => 1,         # inspect Linux CPU governor/turbo for warnings
+  track_cpu            => 1,         # track aggregate CPU time alongside wall time
+  cpu_warnings         => 1,         # warn when CPU utilization is low (<50% of wall time)
   subtract_dry_run     => 1,         # enabled for Cmd; auto-skipped for PerlSub/PerlEval unless explicit
 
 B<Legacy Mode Options:>
@@ -1315,8 +1317,8 @@ Reports exact binomial confidence intervals for medians (or BCa/percentile
 bootstrap intervals for means/trimmed means), classifies mild/severe outliers
 using Tukey fences without silently deleting them, and emits plain-English
 warnings only when real issues (non-linear batching, elevated outliers,
-autocorrelation drift, multimodality, or non-performance CPU governor/turbo)
-are detected.
+autocorrelation drift, multimodality, low CPU utilization, or non-performance
+CPU governor/turbo) are detected.
 
 =back
 
@@ -1412,6 +1414,15 @@ severe outliers; lag-1 autocorrelation detects thermal throttling or drift;
 Sarle's bimodality coefficient flags multimodal regimes. See Tukey, J. W.
 (1977), I<Exploratory Data Analysis>.
 
+=item *
+
+B<Aggregate CPU Time Accounting:> Tracks user and system CPU time alongside
+wall time using C<clock_gettime(CLOCK_THREAD_CPUTIME_ID)> /
+C<CLOCK_PROCESS_CPUTIME_ID>, POSIX C<getrusage(RUSAGE_SELF / RUSAGE_CHILDREN)>
+(for external commands), or Windows C<GetThreadTimes> / C<GetProcessTimes>,
+accumulated across measurement batches to avoid sub-microsecond quantization
+noise.
+
 =back
 
 =head1 SEE ALSO
@@ -1441,6 +1452,10 @@ L<Dumbbench::Report>
 =item *
 
 L<Dumbbench::Baseline>
+
+=item *
+
+L<Dumbbench::Scaling>
 
 =item *
 

@@ -31,7 +31,9 @@ tables, sparklines, and ROPE significance:
 	% dumbbench --summary --name=index --code='index("abcdefghij", "hij")' \
 	                      --name=regex --code='"abcdefghij" =~ /hij/'
 
-	% dumbbench --markdown --name=a --cmd='cmd1' --name=b --cmd='cmd2'
+	% dumbbench --markdown --show-cpu --name=a --cmd='cmd1' --name=b --cmd='cmd2'
+
+	% dumbbench --sizes=100,400,1600,6400 --code='my @x = sort 1..$N'
 
 Or from Perl:
 

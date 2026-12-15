@@ -474,21 +474,24 @@ defining C<get_subs_to_benchmark()>, or a positional command after C<-->.
 
 Assign a custom label to the next positional command, C<--cmd>, or C<--code>.
 
-=item B<--summary>, B<--markdown>, B<--json>, B<--csv>, B<--raw>
+=item B<--summary>, B<--markdown>, B<--json>, B<--csv>, B<--raw>, B<--show-cpu>
 
-Select the output format. Use C<--ascii> to force ASCII units/sparklines.
+Select the output format. Use C<--ascii> to force ASCII units/sparklines, and
+C<--show-cpu> to include a C<CPU%> utilization column in C<--summary> /
+C<--markdown> tables.
 
 =item B<--save-baseline=FILE>, B<--baseline=FILE>, B<--fail-on-regression>
 
 Save a C<schema_version = 1> JSON baseline or compare the current run against a
 saved baseline using ROPE practical significance (C<--rope=F>, default C<0.015>).
 
-=item B<--warmup=SEC>, B<--samples=N>, B<--sizes=N1,N2,...>, B<--interleaved>, B<--fork>, B<--check-governor>
+=item B<--warmup=SEC>, B<--samples=N>, B<--sizes=N1,N2,...>, B<--interleaved>, B<--fork>, B<--check-governor>, B<--track-cpu>
 
 Control warmup duration, fixed sample budget, parametric input-size scaling
 (injecting C<$N> in C<--code> or substituting C<{n}> in C<--cmd>),
-interleaved block execution, per-sample child-process C<fork()> isolation, and
-read-only Linux CPU governor diagnostics.
+interleaved block execution, per-sample child-process C<fork()> isolation,
+read-only Linux CPU governor diagnostics, and aggregate CPU-time tracking
+(disable with C<--no-track-cpu>).
 
 =back
 
@@ -500,7 +503,7 @@ significant regression.
 
 =head1 SEE ALSO
 
-L<Dumbbench>, L<Dumbbench::Report>, L<Dumbbench::Baseline>
+L<Dumbbench>, L<Dumbbench::Report>, L<Dumbbench::Baseline>, L<Dumbbench::Scaling>
 
 =cut
 

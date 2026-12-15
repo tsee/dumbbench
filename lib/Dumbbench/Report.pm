@@ -321,8 +321,8 @@ pairwise comparison summaries, and conditional diagnostic/environment warnings.
 =item B<summary_table($bench, \%opts)>
 
 Returns a formatted terminal table string with C<Estimate>, C<95% CI>, C<p95>,
-C<Outliers>, C<Distribution> sparkline, pairwise comparisons (for 2+ instances),
-and conditional warnings.
+C<Outliers>, optional C<CPU%> (when C<< show_cpu => 1 >>), C<Distribution>
+sparkline, pairwise comparisons (for 2+ instances), and conditional warnings.
 
 =item B<print_summary($bench, \%opts, [$fh])>
 
@@ -331,8 +331,8 @@ non-ASCII output only if C<$fh> lacks a UTF-8/encoding PerlIO layer.
 
 =item B<markdown_table($bench, \%opts)>
 
-Returns a GitHub Flavored Markdown pipe table plus comparison and warning
-sections.
+Returns a GitHub Flavored Markdown pipe table (including C<CPU%> when
+C<< show_cpu => 1 >>) plus comparison and warning sections.
 
 =item B<print_markdown($bench, \%opts, [$fh])>
 
@@ -356,7 +356,7 @@ variables do not indicate UTF-8.
 =back
 
 Options accepted by reporting functions include C<ascii>, C<float>,
-C<no_env_warnings>, and C<bins>.
+C<show_cpu>, C<no_env_warnings>, and C<bins>.
 
 =head1 ALGORITHMS AND REFERENCES
 

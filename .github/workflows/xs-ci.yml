@@ -103,7 +103,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y valgrind
-          for t in t/060_xs_core.t t/070_xs_stats.t; do
+          for t in t/060_xs_core.t t/070_xs_stats.t t/170_cpu_time.t; do
             echo "=== Valgrind: $t ==="
             valgrind --leak-check=full --track-origins=yes perl -Mblib "$t" 2>&1 | tee valgrind.log
             test "${PIPESTATUS[0]}" -eq 0

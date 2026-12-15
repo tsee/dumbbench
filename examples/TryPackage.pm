@@ -1,29 +1,20 @@
 package TryPackage;
-use v5.10;
+use strict;
+use warnings;
+
+# Usage:
+#   dumbbench -Iexamples --package=TryPackage --samples=40 --summary
 
 sub get_subs_to_benchmark {
-	qw(
-	file_find
-	file_find_rule
-	path_class_iterator
-	path_iterator_rule
-	path_class_rule
-	file_find_parallel
-	file_find_node
-	file_next
-	file_find_iterator
+	# Other optional groups in this module:
+	#   qw(sleep1 sleep2 sleep3)
+	#   qw(file_find file_find_rule path_class_iterator ...)
+	return qw(
+		preincrement
+		postincrement
+		addition
 	);
-	qw(
-	preincrement
-	postincrement
-	addition
-	);
-	qw(
-	sleep1
-	sleep2
-	sleep3
-	);
-	}
+}
 
 # http://rjbs.manxome.org/rubric/entry/1981
 
@@ -31,20 +22,19 @@ sub sleep1 { sleep 1 }
 sub sleep2 { sleep 2 }
 sub sleep3 { sleep 3 }
 
+my $i = 0;
+
 sub preincrement {
-	state $i = 0;
 	++$i;
-	}
+}
 
 sub postincrement {
-	state $i = 0;
 	$i++;
-	}
+}
 
 sub addition {
-	state $i = 0;
 	$i += 1;
-	}
+}
 	
 sub file_find {
 	require File::Find;

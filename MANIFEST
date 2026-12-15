@@ -6,8 +6,11 @@ db_core.h
 db_stats.c
 db_stats.h
 Dumbbench.xs
+examples/baseline_ci.pl
 examples/cmpthese.pl
+examples/modern_summary.pl
 examples/negative_rate.pl
+examples/scaling.pl
 examples/timethese.pl
 examples/TryPackage.pm
 INSTALL.SKIP

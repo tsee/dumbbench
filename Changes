@@ -1,6 +1,6 @@
 Revision history for Perl module Dumbbench
 
-0.600 Not Released
+0.600 2026-12-16T09:13:55Z
 	* Upgrade Dumbbench to C/XS with native monotonic clock, call_sv()
 	  timing loop, and black_box() sink.
 	* Add C/XS diagnostics (OLS/Theil-Sen regression, Tukey outlier
@@ -35,7 +35,7 @@ Revision history for Perl module Dumbbench
 
 0.505 2024-10-15T17:43:05Z
 	* fix a Pod problem
-	* no other changes 
+	* no other changes
 
 0.504 2024-07-09T15:31:31Z
 	* use the 'name' parameter in examples, from Alceu Rodrigues de Freitas Junior (#21)
@@ -53,14 +53,14 @@ Revision history for Perl module Dumbbench
 
 0.111 2017-06-17T06:50:28Z
 	* Add a --float option to use basic floating point notation
-	instead of scientific notation (Eric Herman, Pull Request #6 in 
+	instead of scientific notation (Eric Herman, Pull Request #6 in
 	tsee/dumbbench)
 	* Moved default repo to briandfoy/dumbbench so he can administer
 	it in Travis CI and Appveyor
 	* Improved some docs (Alceu Rodrigues de Freitas Junior)
 
 0.10_02 2017-06-15T08:40:48Z
-	* add --simple switch to use flat floating point instead of 
+	* add --simple switch to use flat floating point instead of
 	scientific notation
 	* various distro refreshes
 

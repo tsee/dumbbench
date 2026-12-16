@@ -2,8 +2,7 @@
 use strict;
 use warnings;
 
-use lib qw(lib);
-
+# Exercises GitHub #3: fast vs slow sub without negative rate on fast sub.
 use Benchmark::Dumb qw(:all);
 # use Benchmark qw(:all :hireswallclock);
 use Time::HiRes qw(sleep);

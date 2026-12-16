@@ -13,7 +13,7 @@ our @CARP_NOT = qw(
   Dumbbench::Result
 );
 
-our $VERSION = '0.506';
+our $VERSION = '0.600';
 
 require Exporter;
 
@@ -373,8 +373,14 @@ of your result, it's quite useless.
 B<This usage is not supported by C<Benchmark::Dumb>!>
 
 Instead, if you pass a positive floating point number as C<$count>,
-the fractional part of the number willbe interpreted as the target
+the fractional part of the number will be interpreted as the target
 I<relative precision> that you expect from the result.
+
+Note that C<Benchmark::Dumb> uses L<Dumbbench> 0.600+ under the hood
+(including calibrated batching, native monotonic clocks, and
+C<< interleaved => 1 >> execution in C<timethese>/C<cmpthese>). For ROPE
+significance verdicts, terminal/Markdown summary tables, and JSON/CSV baselines,
+use L<Dumbbench> directly.
 
 Finally, supplying a C<0> as C<$count> means that C<Dumbbench> will
 be invoked with the default settings. This is good enough for most cases.
@@ -476,8 +482,8 @@ Optionally calls C<timethese()>, then outputs a comparison chart.  This:
 outputs a chart like:
 
 		 Rate/s Precision/s       a       b
-	a -3.59e+07       6e+06      -- -535.3%
-	b  8.24e+06      220000 -123.0%      --
+	a  2.14e+07       3e+05      --  -42.0%
+	b  3.69e+07       5e+05   +72.4%     --
 
 This chart is sorted from slowest to fastest, and shows the percent speed difference between each pair of tests
 as well as the uncertainties on the rates and the relative speed difference. The uncertainty on a speed difference
@@ -552,6 +558,11 @@ C<timestr($b)> was a function in the original C<Benchmark>
 module and may be called as a function on a C<Benchmark::Dumb>
 object as well. It is available for importing into your
 namespace.
+
+=head1 ALGORITHMS AND REFERENCES
+
+C<Benchmark::Dumb> delegates all timing and statistical analysis to
+L<Dumbbench>. See L<Dumbbench/ALGORITHMS AND REFERENCES>.
 
 =head1 SEE ALSO
 

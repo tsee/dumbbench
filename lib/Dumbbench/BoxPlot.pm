@@ -1,6 +1,28 @@
 package Dumbbench::BoxPlot;
 use strict;
 use warnings;
+
+=head1 NAME
+
+Dumbbench::BoxPlot - [Deprecated] SOOT-based box plots for Dumbbench
+
+=head1 DEPRECATION NOTICE
+
+C<Dumbbench::BoxPlot> and the optional L<SOOT>/ROOT dependency are
+soft-deprecated in favor of L<Dumbbench::Report>'s zero-dependency terminal
+summary tables and sparklines. Existing C<SOOT> methods remain functional when
+C<SOOT> is installed.
+
+=head1 SYNOPSIS
+
+  my $plot = $bench->box_plot;
+  $plot->show;
+
+=head1 METHODS
+
+C<new($bench)>, C<show()>, and C<find_whiskers($arrayref)>.
+
+=cut
 use List::Util qw/min max sum/;
 require Dumbbench;
 

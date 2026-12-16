@@ -1,7 +1,8 @@
-#!perl
+#!/usr/bin/env perl
+use strict;
+use warnings;
 
-use lib qw(lib);
 use Benchmark::Dumb qw(cmpthese);
 
-cmpthese( 500.01, { a => "++\$i", b => "\$i *= 2" } ) ;
+cmpthese( 500.01, { a => '++$main::i', b => '$main::i = ($main::i || 1) * 2' } );
 

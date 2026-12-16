@@ -1,12 +1,12 @@
-#!perl
-use v5.10;
+#!/usr/bin/env perl
+use strict;
+use warnings;
 
-use lib qw(lib);
 use Benchmark::Dumb qw(cmpthese timethese);
 use Data::Dumper;
 
-my $results = timethese( 100.01, { a => "++\$i", b => "\$i *= 2" } );
-say Dumper( $results );
+my $results = timethese( 100.01, { a => '++$main::i', b => '$main::i = ($main::i || 1) * 2' } );
+print Dumper( $results );
 
 my $rc = cmpthese( $results );
-say Dumper( $rc );
+print Dumper( $rc );

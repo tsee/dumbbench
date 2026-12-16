@@ -1,0 +1,193 @@
+name: XS CI
+
+on:
+  push:
+    branches: [ '**' ]
+    paths-ignore:
+      - '.github/workflows/linux.yml'
+      - '.github/workflows/macos.yml'
+      - '.github/workflows/windows.yml'
+      - '.github/workflows/release.yml'
+      - 'Changes'
+      - 'LICENSE'
+      - 'README.pod'
+      - 'README.md'
+      - 'SECURITY.md'
+  pull_request:
+    branches: [ master ]
+    paths-ignore:
+      - '.github/workflows/linux.yml'
+      - '.github/workflows/macos.yml'
+      - '.github/workflows/windows.yml'
+      - '.github/workflows/release.yml'
+      - 'Changes'
+      - 'LICENSE'
+      - 'README.pod'
+      - 'README.md'
+      - 'SECURITY.md'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  xs-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            perl: '5.40'
+            multi_thread: false
+            strict_warnings: true
+            run_valgrind: true
+          - os: ubuntu-latest
+            perl: '5.40'
+            multi_thread: true
+            strict_warnings: true
+          - os: ubuntu-latest
+            perl: '5.36'
+            multi_thread: false
+          - os: macos-latest
+            perl: '5.40'
+            multi_thread: false
+          - os: windows-latest
+            perl: '5.38'
+            distribution: strawberry
+            multi_thread: true
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Perl
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: ${{ matrix.perl }}
+          distribution: ${{ matrix.distribution || 'default' }}
+          multi-thread: ${{ matrix.multi_thread }}
+
+      - name: Verify ithreads support
+        if: matrix.multi_thread
+        run: perl -MConfig -e 'die "Expected ithreads-enabled Perl" unless $Config{useithreads}'
+
+      - name: Install dependencies
+        run: |
+          perl -e '
+            if (system("cpanm", "--notest", "--installdeps", ".") != 0) {
+              system("cpanm", "--notest", "https://github.com/tsee/Statistics-CaseResampling/archive/refs/heads/master.tar.gz") == 0 or exit 1;
+              system("cpanm", "--notest", "--installdeps", ".") == 0 or exit 1;
+            }
+          '
+
+      - name: Configure and build
+        env:
+          STRICT_WARNINGS: ${{ matrix.strict_warnings }}
+        run: |
+          perl Makefile.PL
+          perl -MConfig -e 'my @cmd = ($Config{make}); push @cmd, "CCFLAGS=$Config{ccflags} -Wall -Wextra -Werror -Wno-unused-parameter", "OPTIMIZE=-O2 -g" if $ENV{STRICT_WARNINGS}; system(@cmd) == 0 or exit 1'
+
+      - name: Run tests
+        run: prove -b -v t/
+
+      - name: Check distribution manifest and disttest
+        if: runner.os == 'Linux'
+        run: |
+          make distcheck
+          make disttest
+
+      - name: Run Valgrind on XS test suites
+        if: matrix.run_valgrind
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind
+          for t in t/060_xs_core.t t/070_xs_stats.t t/170_cpu_time.t; do
+            echo "=== Valgrind: $t ==="
+            valgrind --leak-check=full --track-origins=yes perl -Mblib "$t" 2>&1 | tee valgrind.log
+            test "${PIPESTATUS[0]}" -eq 0
+            if grep -E "Invalid read|Invalid write|Invalid free|Mismatched free|uninitialised" valgrind.log; then
+              echo "Valgrind detected memory errors in $t"
+              exit 1
+            fi
+          done
+          rm -f valgrind.log
+
+  test-32bit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Perl on host
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.38'
+          multi-thread: false
+
+      - name: Fetch CPAN dependency tarballs on host
+        shell: bash
+        run: |
+          DISTS="${{ runner.temp }}/ci-dists"
+          HOST_LL="${{ runner.temp }}/host-ll"
+          mkdir -p "$DISTS" "$HOST_LL"
+          if ! cpanm --notest --save-dists "$DISTS" -L "$HOST_LL" --installdeps .; then
+            cpanm --notest --save-dists "$DISTS" -L "$HOST_LL" https://github.com/tsee/Statistics-CaseResampling/archive/refs/heads/master.tar.gz
+            cpanm --notest --save-dists "$DISTS" -L "$HOST_LL" --installdeps .
+          fi
+          perl -e '
+            use File::Find;
+            my $dists = shift @ARGV;
+            my $log = "$ENV{HOME}/.cpanm/build.log";
+            my @files;
+            find(sub {
+              return unless -f $_ && /\.(?:tar\.gz|tgz|tar\.bz2|zip)$/i;
+              my $p = $File::Find::name;
+              $p =~ s{^\Q$dists\E/}{};
+              push @files, $p;
+            }, $dists);
+            my (@order, %seen);
+            if (open my $fh, "<", $log) {
+              while (<$fh>) {
+                if (/Successfully installed (\S+)/) {
+                  my $dist = $1;
+                  for my $f (@files) {
+                    next if $seen{$f};
+                    if ($f =~ m{(?:^|/)\Q$dist\E\.(?:tar\.gz|tgz|tar\.bz2|zip)$}i) {
+                      push @order, "/dists/$f";
+                      $seen{$f} = 1;
+                      last;
+                    }
+                  }
+                }
+              }
+              close $fh;
+            }
+            for my $f (sort @files) {
+              push @order, "/dists/$f" unless $seen{$f};
+            }
+            open my $out, ">", "$dists/order.txt" or die "write order.txt: $!";
+            print {$out} "$_\n" for @order;
+            close $out;
+            print "Saved " . scalar(@order) . " dist archives\n";
+          ' "$DISTS"
+
+      - name: Configure, build, and test (32-bit)
+        run: |
+          docker run --rm --network=host -v "${{ github.workspace }}:/work" -v "${{ runner.temp }}/ci-dists:/dists:ro" -w /work i386/perl:5.38 \
+            perl -MConfig -e '
+              open my $fh, "<", "/dists/order.txt" or die "read /dists/order.txt: $!";
+              while (my $tb = <$fh>) {
+                chomp $tb;
+                next unless length $tb;
+                system("cpanm", "--notest", $tb) == 0 or exit 1;
+              }
+              close $fh;
+              for my $cmd (
+                [$^X, "Makefile.PL"],
+                [$Config{make}, "CCFLAGS=$Config{ccflags} -Wall -Wextra -Werror -Wno-unused-parameter", "OPTIMIZE=-O2 -g"],
+                ["prove", "-b", "-v", "t/"],
+              ) {
+                system(@$cmd) == 0 or exit 1;
+              }
+            '

@@ -14,9 +14,13 @@ use Class::XSAccessor {
     name
     dry_result
     result
+    batch_fit
+    pilot_runs
   )],
   getters => [qw(timings dry_timings)],
 };
+
+sub result_v2 { return $_[0]->result; }
 
 =encoding utf8
 
@@ -67,6 +71,12 @@ Same as C<timings> but for dry-run timings.
 
 Returns the name of the instance.
 
+=head2 result / result_v2 / dry_result / batch_fit / pilot_runs
+
+Accessors for the L<Dumbbench::Result> (C<result_v2> aliases C<result>),
+optional dry-run result, batching regression fit hashref (C<batch_fit>), and
+two-stage pilot iteration count (C<pilot_runs>).
+
 =head2 clone
 
 Returns a full (deep) copy of the object. May have to be
@@ -115,12 +125,13 @@ sub single_dry_run {
 
 =head2 timings_as_histogram
 
-If the optional L<SOOT> module is installed,
+I<(Soft-deprecated)> If the optional L<SOOT> module is installed,
 C<Dumbbench> can generate histograms of the timing distributions.
 
 This method creates such a histogram object (of type C<TH1D>)
 and returns it. If C<SOOT> is not available, this method
-returns the empty list.
+returns the empty list. See L<Dumbbench::Report> for zero-dependency
+sparklines and summary tables.
 
 =cut
 

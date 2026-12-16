@@ -2,7 +2,6 @@ package Dumbbench::Instance::Cmd;
 use strict;
 use warnings;
 use Carp ();
-use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 
 use Dumbbench::Instance;
 use parent 'Dumbbench::Instance';
@@ -70,6 +69,11 @@ Returns the command that was set on object construction.
 
 Returns the command that was set for dry-runs on object construction.
 
+=head2 use_shell
+
+Accessor controlling whether C<command> is executed through the system shell
+(C<1>) or directly via C<< system({$cmd} @cmd) >> (default C<0>).
+
 =cut
 
 
@@ -93,15 +97,15 @@ sub single_run {
   my ($start, $end);
   if ($self->use_shell) {
     my $cmd = join ' ', @cmd;
-    $start = clock_gettime(CLOCK_MONOTONIC);
+    $start = Dumbbench::_xs_clock_now();
     system($cmd);
-    $end = clock_gettime(CLOCK_MONOTONIC);
+    $end = Dumbbench::_xs_clock_now();
   }
   else {
     my $cmd = $cmd[0];
-    $start = clock_gettime(CLOCK_MONOTONIC);
+    $start = Dumbbench::_xs_clock_now();
     system({$cmd} @cmd);
-    $end = clock_gettime(CLOCK_MONOTONIC);
+    $end = Dumbbench::_xs_clock_now();
   }
 
   my $duration = $end-$start;
@@ -130,17 +134,15 @@ sub single_dry_run {
   my ($start, $end);
   if ($self->use_shell) {
     my $cmd = join ' ', @cmd;
-    my $tbase = Time::HiRes::time();
-    while ( ($start = Time::HiRes::time()) <= $tbase+1.e-15 ) {} # wait for clock tick. See discussion in Benchmark.pm comments
+    $start = Dumbbench::_xs_clock_now();
     system($cmd);
-    $end = Time::HiRes::time();
+    $end = Dumbbench::_xs_clock_now();
   }
   else {
     my $cmd = $cmd[0];
-    my $tbase = Time::HiRes::time();
-    while ( ($start = Time::HiRes::time()) <= $tbase+1.e-15 ) {} # wait for clock tick. See discussion in Benchmark.pm comments
+    $start = Dumbbench::_xs_clock_now();
     system({$cmd} @cmd);
-    $end = Time::HiRes::time();
+    $end = Dumbbench::_xs_clock_now();
   }
 
   my $duration = $end-$start;

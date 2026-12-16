@@ -10,17 +10,17 @@ sub usage {
 
   print <<USAGE;
 Usage: $0 [options] -- command with arguments
-Or:    $0 [options] --code='Perl-code-to-benchmark'
+Or:    $0 [options] [--name=LABEL] --cmd='command' [--cmd='command2' ...]
+Or:    $0 [options] [--name=LABEL] --code='Perl-code-to-benchmark'
 Or:    $0 [options] --package='Perl-package-with-subs-to-benchmark'
 
-For a full manual of the underlying module, see
-"perldoc Dumbbench"
+For a full manual, see "perldoc dumbbench" or "perldoc Dumbbench".
 
-Options:
+Basic Options:
  -p=X
  --precision=X     Set the target precision (default: 0.10=10%)
                    Set to 0 to disable.
- -a=x
+ -a=X
  --absprecision=X  Set the target absolute precision (default: 0)
                    Set to 0 to disable.
  -v|--verbose      Increase verbosity. Increases up to three times.
@@ -38,16 +38,38 @@ Options:
                    measure of variability.
  --code='code'     Benchmarks Perl code (can be specified multiple times
                    for multiple benchmarks)
+ --cmd='command'   Benchmarks an external shell command (repeatable)
+ -n=NAME
+ --name=NAME       Assign a custom label to the next --cmd, --code, or command
  --package='package' Perl package of subroutines to benchmark. The
                    package must define get_subs_to_benchmark() that
                    returns a list of subroutine names to benchmark
- --t|table=X       Output timings as a data table suitable for R. Each
+ -t=X|--table=X    Output timings as a data table suitable for R. Each
                    column of timings is headed by the code name.
  --pin-frequency   Advanced option (Linux only): Attempt to use 'sudo'
                    to pin the CPU frequency on CPUs that can do dynamic
                    frequency scaling. This improves accuracy, but relies
                    on a hardcoded location in the /sys/ filesystem.
                    Use at your own risk.
+
+Advanced / CI Options:
+ --summary         Print modern summary table with CIs, p95, outliers, sparklines.
+ --markdown        Print GitHub Flavored Markdown summary table to stdout.
+ --ascii           Use ASCII sparklines and units in --summary/--markdown output.
+ --json            Output schema_version=1 JSON report to stdout.
+ --csv             Output CSV summary report to stdout.
+ --save-baseline=F Save JSON baseline to file F.
+ --baseline=F      Compare current run against saved JSON baseline F.
+ --fail-on-regression  Exit with status 2 if --baseline detects a regression.
+ --rope=F          ROPE practical-significance threshold (default: 0.015).
+ --warmup=SEC      Warmup duration in seconds (default: 0.2).
+ --samples=N       Fixed sample budget per benchmark.
+ --sizes=N1,N2,... Run parametric scaling benchmarks across sizes (injects \$N in --code or replaces {n} in --cmd).
+ --interleaved / --no-interleaved  Toggle interleaved block execution (default: on).
+ --fork            Run each measurement sample in an isolated child process.
+ --check-governor / --no-check-governor  Warn on non-performance CPU governor/turbo (default: on).
+ --show-cpu        Include CPU% utilization column in --summary/--markdown.
+ --track-cpu / --no-track-cpu  Track aggregate CPU time alongside wall time (default: on).
 USAGE
   exit(1);
 }
@@ -68,6 +90,25 @@ our $NoDryRun        = 0;
 our $Package         = undef;
 our $PinFrequency    = 0;
 our @Code;
+our @Cmds;
+our @Names;
+our $Summary         = 0;
+our $MarkdownOut     = 0;
+our $Ascii           = 0;
+our $JsonOut         = 0;
+our $CsvOut          = 0;
+our $SaveBaseline    = undef;
+our $BaselineFile    = undef;
+our $FailOnReg       = 0;
+our $Rope            = 0.015;
+our $WarmupSec       = 0.2;
+our $Samples         = undef;
+our $SizesSpec       = undef;
+our $Interleaved     = 1;
+our $ForkMode        = 0;
+our $CheckGovernor   = 1;
+our $TrackCpu        = 1;
+our $ShowCpu         = 0;
 
 Getopt::Long::Configure('bundling');
 GetOptions(
@@ -83,18 +124,37 @@ GetOptions(
   'plot_timings'     => \$PlotTimings,
   't|table=s'        => \$DataTable,
   'code=s'           => \@Code,
+  'cmd=s'            => \@Cmds,
+  'n|name=s'         => \@Names,
   'd|dryrun|dry-run|dry_run=s' => \$DryRunCmd,
   'no_dry_run|nodryrun|no-dry-run' => \$NoDryRun,
   'package=s'        => \$Package,
   'pin_frequency|pin-frequency'
                      => \$PinFrequency,
+  'summary'          => \$Summary,
+  'markdown'         => \$MarkdownOut,
+  'ascii'            => \$Ascii,
+  'json'             => \$JsonOut,
+  'csv'              => \$CsvOut,
+  'save-baseline=s'  => \$SaveBaseline,
+  'baseline=s'       => \$BaselineFile,
+  'fail-on-regression' => \$FailOnReg,
+  'rope=f'           => \$Rope,
+  'warmup=f'         => \$WarmupSec,
+  'samples=i'        => \$Samples,
+  'sizes=s'          => \$SizesSpec,
+  'interleaved!'     => \$Interleaved,
+  'fork'             => \$ForkMode,
+  'check-governor!'  => \$CheckGovernor,
+  'track-cpu!'       => \$TrackCpu,
+  'show-cpu'         => \$ShowCpu,
 );
 
 if ($RawOutput) {
   $V = 0;
 }
 
-usage() if not @Code and not @ARGV and not $Package;
+usage() if not @Code and not @ARGV and not @Cmds and not $Package;
 
 my @CMD = @ARGV;
 
@@ -107,20 +167,104 @@ if ($PlotTimings) {
   });
 }
 
-my $bench = Dumbbench->new(
+my %bench_opts = (
   verbosity            => $V,
   target_rel_precision => $RelPrecision,
   target_abs_precision => $AbsPrecision,
   initial_runs         => $InitialTimings,
   max_iterations       => $MaxIter,
-  variability_measure  => ($UseStdDeviation ? 'std_dev' : 'mad_dev' ),
-  subtract_dry_run     => !$NoDryRun,
+  float                => $FloatOutput,
+  rope_threshold       => $Rope,
+  warmup_seconds       => $WarmupSec,
+  interleaved          => $Interleaved,
+  isolation            => ($ForkMode ? 'fork' : 'in_process'),
+  check_cpu_governor   => ($PinFrequency ? 0 : $CheckGovernor),
+  track_cpu            => $TrackCpu,
 );
+$bench_opts{variability_measure} = 'std_dev' if $UseStdDeviation;
+$bench_opts{samples}             = $Samples if defined $Samples;
+$bench_opts{subtract_dry_run}    = 0 if $NoDryRun;
+
+if (defined $SizesSpec) {
+  my @sizes = grep { length } split(/\s*,\s*/, $SizesSpec);
+  die "Invalid --sizes list (need >= 2 positive numbers)\n" unless @sizes >= 2;
+  my (@targets, %spec_by_name);
+  my @names_copy = @Names;
+  if (@CMD) {
+    my $lbl = @names_copy ? shift(@names_copy) : 'cmd';
+    push @targets, [$lbl, sub { }];
+    $spec_by_name{$lbl} = { kind => 'cmd', cmd => join(' ', @CMD) };
+  }
+  if (@Cmds) {
+    my $i = 0;
+    for my $c (@Cmds) {
+      $i++;
+      my $lbl = @names_copy ? shift(@names_copy) : ('cmd' . $i);
+      push @targets, [$lbl, sub { }];
+      $spec_by_name{$lbl} = { kind => 'cmd', cmd => $c };
+    }
+  }
+  if (@Code) {
+    my $i = 0;
+    for my $c (@Code) {
+      $i++;
+      my $lbl = @names_copy ? shift(@names_copy) : ('code' . $i);
+      push @targets, [$lbl, sub { }];
+      $spec_by_name{$lbl} = { kind => 'code', code => $c };
+    }
+  }
+  die "--sizes requires --code, --cmd, or positional command\n" unless @targets;
+
+  require Dumbbench::Scaling;
+  require Dumbbench::Instance::PerlEval;
+  require Dumbbench::Instance::Cmd;
+  my $scaling = Dumbbench::Scaling->new(
+    sizes   => \@sizes,
+    targets => \@targets,
+    %bench_opts,
+    instance_factory => sub {
+      my ($tname, $n) = @_;
+      my $sp = $spec_by_name{$tname};
+      if ($sp->{kind} eq 'code') {
+        return Dumbbench::Instance::PerlEval->new(
+          name => $tname,
+          code => "my \$N = $n; $sp->{code}",
+          (defined $DryRunCmd ? (dry_run_code => $DryRunCmd) : ()),
+        );
+      }
+      my $cmd_str = $sp->{cmd};
+      $cmd_str =~ s/\{n\}/$n/g;
+      return Dumbbench::Instance::Cmd->new(
+        name      => $tname,
+        use_shell => 1,
+        command   => $cmd_str,
+        (defined $DryRunCmd ? (dry_run_command => $DryRunCmd) : ()),
+      );
+    },
+  );
+  $scaling->run;
+  if ($JsonOut) {
+    print $scaling->to_json;
+  }
+  elsif ($CsvOut) {
+    print $scaling->to_csv;
+  }
+  elsif ($MarkdownOut) {
+    $scaling->print_markdown({ ascii => $Ascii, float => $FloatOutput });
+  }
+  else {
+    $scaling->print_summary({ ascii => $Ascii, float => $FloatOutput });
+  }
+  exit(0);
+}
+
+my $bench = Dumbbench->new(%bench_opts);
 
 if (@CMD) {
+  my $lbl = @Names ? shift(@Names) : 'cmd';
   $bench->add_instances(
     Dumbbench::Instance::Cmd->new(
-      name    => 'cmd',
+      name    => $lbl,
       (
         defined $DryRunCmd
         ? (dry_run_command => $DryRunCmd, use_shell => 1, command => join(" ", @CMD))
@@ -130,14 +274,32 @@ if (@CMD) {
   );
 }
 
+if (@Cmds) {
+  my $i = 0;
+  for my $c (@Cmds) {
+    $i++;
+    my $lbl = @Names ? shift(@Names) : ('cmd' . $i);
+    $bench->add_instances(
+      Dumbbench::Instance::Cmd->new(
+        name      => $lbl,
+        use_shell => 1,
+        command   => $c,
+        (defined $DryRunCmd ? (dry_run_command => $DryRunCmd) : ()),
+      ),
+    );
+  }
+}
+
 if (@Code) {
   my $i = 0;
   $bench->add_instances(
     map {
       $i++;
+      my $lbl = @Names ? shift(@Names) : ('code' . $i);
       Dumbbench::Instance::PerlEval->new(
-        name => 'code' . $i,
+        name => $lbl,
         code => $Code[$i-1],
+        (defined $DryRunCmd ? (dry_run_code => $DryRunCmd) : ()),
       ),
     } @Code
   );
@@ -182,7 +344,43 @@ SCOPE: {
 
 }
 
-$bench->report($RawOutput, { float => $FloatOutput } );
+if ($SaveBaseline) {
+  $bench->save_baseline($SaveBaseline);
+}
+
+my $exit_code = 0;
+if ($JsonOut) {
+  print $bench->to_json;
+}
+elsif ($CsvOut) {
+  print $bench->to_csv;
+}
+elsif ($MarkdownOut) {
+  require Dumbbench::Report;
+  Dumbbench::Report::print_markdown($bench, { ascii => $Ascii, float => $FloatOutput, show_cpu => $ShowCpu });
+}
+elsif ($Summary) {
+  require Dumbbench::Report;
+  Dumbbench::Report::print_summary($bench, { ascii => $Ascii, float => $FloatOutput, show_cpu => $ShowCpu });
+}
+else {
+  $bench->report($RawOutput, { float => $FloatOutput } );
+  if ($V && !$RawOutput && $bench->can('environment_warnings')) {
+    for my $w (@{$bench->environment_warnings}) {
+      print "Environment: Warning: $w\n";
+    }
+  }
+}
+
+if ($BaselineFile) {
+  my $diff = $bench->compare_to_baseline($BaselineFile);
+  if ($diff->{summary_text} && !$JsonOut && !$CsvOut) {
+    print "\nBaseline comparison ($BaselineFile):\n" . $diff->{summary_text} . "\n";
+  }
+  if ($FailOnReg && $diff->{has_regression}) {
+    $exit_code = 2;
+  }
+}
 
 if ($PlotTimings) {
   my @src = (
@@ -218,11 +416,94 @@ if ($DataTable) {
   require List::Util;
   my $max = List::Util::max( map { $#$_ } @timings );
 
-  say { $fh } join "\t", map { sprintf q("%s"), $_->name } $bench->instances;
+  print { $fh } join("\t", map { sprintf q("%s"), $_->name } $bench->instances), "\n";
   foreach my $i ( 0 .. $max ) {
     no warnings 'uninitialized';
-    say { $fh } join "\t", map { $_->[$i] } @timings;
+    print { $fh } join("\t", map { $_->[$i] } @timings), "\n";
   }
   # stuff here to run R to make a plot?
 }
+
+exit($exit_code);
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+dumbbench - Reliable command and Perl benchmarking from the command line
+
+=head1 SYNOPSIS
+
+  # Benchmark an external command
+  dumbbench -p 0.01 -- perl -e '1+1'
+
+  # Compare two Perl snippets with custom labels and terminal summary table
+  dumbbench --summary --name=index --code='index("abcdef", "de")' \
+                      --name=regex --code='"abcdef" =~ /de/'
+
+  # Compare two shell commands and output GitHub Flavored Markdown
+  dumbbench --markdown --name=grep --cmd='grep -q foo file' \
+                       --name=rg   --cmd='rg -q foo file'
+
+  # Save and enforce a CI regression baseline
+  dumbbench --samples=50 --code='work()' --save-baseline=base.json
+  dumbbench --samples=50 --code='work()' --baseline=base.json --fail-on-regression
+
+=head1 DESCRIPTION
+
+C<dumbbench> is the command-line frontend to L<Dumbbench>. It runs warmup,
+calibrates batching (for in-process Perl code), interleaves multiple targets,
+computes non-parametric confidence intervals, and prints either the traditional
+report, a terminal summary table (C<--summary>), GitHub Flavored Markdown
+(C<--markdown>), JSON (C<--json>), or CSV (C<--csv>).
+
+=head1 OPTIONS
+
+Run C<dumbbench --help> for the full option summary. Key modes include:
+
+=over 4
+
+=item B<--code=CODE> / B<--cmd=CMD> / B<--package=PKG> / B<-- COMMAND>
+
+Benchmark one or more Perl snippets, shell commands, subroutines from a package
+defining C<get_subs_to_benchmark()>, or a positional command after C<-->.
+
+=item B<-n=NAME>, B<--name=NAME>
+
+Assign a custom label to the next positional command, C<--cmd>, or C<--code>.
+
+=item B<--summary>, B<--markdown>, B<--json>, B<--csv>, B<--raw>, B<--show-cpu>
+
+Select the output format. Use C<--ascii> to force ASCII units/sparklines, and
+C<--show-cpu> to include a C<CPU%> utilization column in C<--summary> /
+C<--markdown> tables.
+
+=item B<--save-baseline=FILE>, B<--baseline=FILE>, B<--fail-on-regression>
+
+Save a C<schema_version = 1> JSON baseline or compare the current run against a
+saved baseline using ROPE practical significance (C<--rope=F>, default C<0.015>).
+
+=item B<--warmup=SEC>, B<--samples=N>, B<--sizes=N1,N2,...>, B<--interleaved>, B<--fork>, B<--check-governor>, B<--track-cpu>
+
+Control warmup duration, fixed sample budget, parametric input-size scaling
+(injecting C<$N> in C<--code> or substituting C<{n}> in C<--cmd>),
+interleaved block execution, per-sample child-process C<fork()> isolation,
+read-only Linux CPU governor diagnostics, and aggregate CPU-time tracking
+(disable with C<--no-track-cpu>).
+
+=back
+
+=head1 EXIT STATUS
+
+Exits C<0> on success, C<1> on usage/argument errors, and C<2> when
+C<--baseline> + C<--fail-on-regression> detects a statistically and practically
+significant regression.
+
+=head1 SEE ALSO
+
+L<Dumbbench>, L<Dumbbench::Report>, L<Dumbbench::Baseline>, L<Dumbbench::Scaling>
+
+=cut
 

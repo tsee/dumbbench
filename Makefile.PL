@@ -88,13 +88,18 @@ my %WriteMakefile = (
 		'Carp'              => '0',
 		'Class::XSAccessor' => '1.05',
 		'Devel::CheckOS'    => '0',
+		'JSON::PP'          => '0',
 		'Number::WithError' => '1.00',
 		'Params::Util'      => '0',
 		'parent'            => '0',
-		'Statistics::CaseResampling' => '0.06',
+		'Statistics::CaseResampling' => '1.10',
 		# Time::HiRes::clock_gettime() for Windows was implemented in 1.9764
 		'Time::HiRes'       => ($^O eq 'MSWin32' ? '1.9764': '0'),
 		},
+
+	'LIBS'   => ($^O eq 'MSWin32' ? [] : ['-lm', '-lrt']),
+	'INC'    => '-I.',
+	'OBJECT' => '$(O_FILES)',
 
 	'META_MERGE' => {
 		'meta-spec' => { version => 2 },

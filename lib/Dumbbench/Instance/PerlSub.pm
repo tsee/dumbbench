@@ -14,7 +14,6 @@ package Dumbbench::Instance::PerlSub;
 use strict;
 use warnings;
 use Carp ();
-use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 
 use Dumbbench::Instance;
 use parent 'Dumbbench::Instance';
@@ -25,6 +24,7 @@ use Class::XSAccessor {
     dry_run_code
   )],
   accessors => [qw(
+    use_xs_loop
     _n_loop_timings
     _n_dry_loop_timings
   )],
@@ -76,11 +76,21 @@ unless you want to strip out some particular overhead.
 
 =head2 code
 
-Returns the code string that was set during construction.
+Returns the subroutine reference that was set during construction.
 
 =head2 dry_run_code
 
-Returns the dry-run code string that was set during construction.
+Returns the dry-run subroutine reference that was set during construction.
+
+=head2 use_xs_loop
+
+Accessor controlling whether C<run_batch()> uses the XS C<call_sv> timing loop
+(default C<1>) or the pure-Perl loop (C<0>).
+
+=head2 run_batch($n, $dry) / calibrate_batch(\%opts)
+
+Executes C<$n> iterations in a single timed batch or calibrates the minimum
+batch size and verifies linear scaling via L<Dumbbench::Stats/theil_sen_fit>.
 
 =cut
 
@@ -97,26 +107,94 @@ sub single_dry_run {
   return $self->_run(1);
 }
 
+sub run_batch {
+  my ($self, $n, $dry) = @_;
+  my $code_acc = $dry ? 'dry_run_code' : 'code';
+  my $code = $self->$code_acc;
+  $code = sub {} if not ref($code) or not ref($code) eq 'CODE';
+  $n = 1 if !$n || $n < 1;
+
+  my $use_xs = defined($self->{use_xs_loop}) ? $self->{use_xs_loop} : 1;
+  if ($use_xs) {
+    return Dumbbench::_xs_time_sub($code, $n);
+  }
+  my $start = Dumbbench::_xs_clock_now();
+  Dumbbench::Instance::PerlSub::_Lexical::runsub($n, $code);
+  my $end = Dumbbench::_xs_clock_now();
+  return $end - $start;
+}
+
+sub calibrate_batch {
+  my ($self, $opts) = @_;
+  $opts ||= {};
+  my $res_sec = Dumbbench::_xs_clock_resolution_ns() * 1e-9;
+  my $target_min = $res_sec * 1000.0;
+  $target_min = 5e-4 if $target_min < 5e-4;
+  $target_min = 2e-3 if $target_min > 2e-3;
+
+  my $n_min = 1;
+  while ($n_min < 16777216) {
+    my $dt = $self->run_batch($n_min, 0);
+    last if $dt >= $target_min;
+    $n_min *= 2;
+  }
+
+  if ($n_min == 1) {
+    my $fit = {
+      method                    => 'direct',
+      batch_size                => 1,
+      slope                     => undef,
+      intercept                 => 0,
+      r_squared                 => 1.0,
+      max_rel_per_iter_residual => 0.0,
+      linear_ok                 => 1,
+    };
+    $self->_n_loop_timings(1);
+    $self->batch_fit($fit);
+    return $fit;
+  }
+
+  my @mults = (1, 3, 2, 5, 4);
+  my %samples_by_mult = map { $_ => [] } @mults;
+  for (1 .. 3) {
+    for my $m (@mults) {
+      push @{$samples_by_mult{$m}}, $self->run_batch($n_min * $m, 0);
+    }
+  }
+  my (@xs, @ys);
+  for my $m (@mults) {
+    my @sorted = sort { $a <=> $b } @{$samples_by_mult{$m}};
+    push @xs, $n_min * $m;
+    push @ys, $sorted[1];
+  }
+
+  require Dumbbench::Stats;
+  my $ts = Dumbbench::Stats::theil_sen_fit(\@xs, \@ys);
+  my $linear_ok = ($ts->{r_squared} >= 0.95 && $ts->{max_rel_per_iter_residual} <= 0.15) ? 1 : 0;
+
+  my $fit = {
+    method                    => 'theil_sen',
+    batch_size                => $n_min,
+    slope                     => $ts->{slope},
+    intercept                 => $ts->{intercept},
+    r_squared                 => $ts->{r_squared},
+    max_rel_per_iter_residual => $ts->{max_rel_per_iter_residual},
+    linear_ok                 => $linear_ok,
+  };
+  $self->_n_loop_timings($n_min);
+  $self->batch_fit($fit);
+  return $fit;
+}
+
 sub _run {
   my $self = shift;
   my $dry = shift;
-  my $code_acc   = $dry ? 'dry_run_code' : 'code';
   my $n_loop_acc = $dry ? '_n_dry_loop_timings' : '_n_loop_timings';
-
-  my $code = $self->$code_acc;
-  $code = sub {} if not ref($code) or not ref($code) eq 'CODE';
 
   my $duration;
   my $n = $self->$n_loop_acc || 1;
   while (1) {
-    #my $start;
-    #my $tbase = Time::HiRes::time();
-    #while ( ($start = Time::HiRes::time()) <= $tbase+1.e-15 ) {} # wait for clock tick. See discussion in Benchmark.pm comments
-    my $start = clock_gettime(CLOCK_MONOTONIC);
-    Dumbbench::Instance::PerlSub::_Lexical::runsub($n, $code);
-    my $end = clock_gettime(CLOCK_MONOTONIC);
-
-    $duration = $end-$start;
+    $duration = $self->run_batch($n, $dry);
     if ($duration > TOO_SMALL) {
       last;
     }

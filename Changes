@@ -1,5 +1,9 @@
 Revision history for Perl module Dumbbench
 
+0.601 Not Released
+	* Fix compilation on threaded OpenBSD by not defining _POSIX_C_SOURCE
+	  before perl.h on BSD platforms.
+
 0.600 2026-12-16T09:13:55Z
 	* Upgrade Dumbbench to C/XS with native monotonic clock, call_sv()
 	  timing loop, and black_box() sink.

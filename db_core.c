@@ -1,10 +1,8 @@
-#if !defined(__APPLE__) && !defined(_WIN32)
-#  if (defined(__sun) || defined(__SVR4)) && !defined(__EXTENSIONS__)
-#    define __EXTENSIONS__ 1
-#  endif
-#  if !defined(_POSIX_C_SOURCE)
-#    define _POSIX_C_SOURCE 200112L
-#  endif
+#if (defined(__sun) || defined(__SVR4)) && !defined(__EXTENSIONS__)
+#  define __EXTENSIONS__ 1
+#endif
+#if defined(__linux__) && !defined(_GNU_SOURCE) && !defined(_POSIX_C_SOURCE)
+#  define _POSIX_C_SOURCE 200809L
 #endif
 
 #include "EXTERN.h"

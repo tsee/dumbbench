@@ -1,12 +1,27 @@
 use strict;
 use warnings;
-use Test::More tests => 27;
+use Test::More tests => 33;
 use Capture::Tiny qw(capture);
 use Statistics::CaseResampling qw(with_seed);
 use lib 't/lib';
 use Dumbbench;
 use Dumbbench::Report;
 use SyntheticInstance;
+
+# Explicit overrides take precedence over the platform and locale defaults.
+{
+  local @ENV{qw(LC_ALL LC_CTYPE LANG)} = ('C', 'en_US.UTF-8', 'en_US.UTF-8');
+  is(Dumbbench::Report::detect_ascii(), 1, 'LC_ALL beats LC_CTYPE and LANG');
+  is(Dumbbench::Report::detect_ascii({ ascii => undef }), 1, 'undefined option uses locale');
+  $ENV{LC_CTYPE} = $ENV{LANG} = "C";
+  like(Dumbbench::Report::format_duration(5e-6, { ascii => 0 }), qr/\x{b5}s/, 'explicit Unicode in C locale');
+  $ENV{LC_ALL} = '';
+  $ENV{LANG} = "en_US.UTF-8";
+  is(Dumbbench::Report::detect_ascii(), 1, 'LC_CTYPE beats LANG');
+  $ENV{LC_CTYPE} = '';
+  is(Dumbbench::Report::detect_ascii(), $^O eq 'MSWin32' ? 1 : 0, 'empty values fall through to LANG');
+  is(Dumbbench::Report::detect_ascii({ ascii => 1 }), 1, 'explicit ASCII in UTF-8 locale');
+}
 
 # 1. sparkline()
 {

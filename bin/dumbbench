@@ -94,7 +94,7 @@ our @Cmds;
 our @Names;
 our $Summary         = 0;
 our $MarkdownOut     = 0;
-our $Ascii           = 0;
+our $Ascii;
 our $JsonOut         = 0;
 our $CsvOut          = 0;
 our $SaveBaseline    = undef;

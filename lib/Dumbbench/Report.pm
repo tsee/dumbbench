@@ -13,11 +13,12 @@ my @ASCII_BLOCKS = (' ', '.', ':', '-', '=', '+', '*', '#', '%', '@');
 sub detect_ascii {
   my ($opts) = @_;
   $opts ||= {};
-  return 1 if $opts->{ascii};
+  return $opts->{ascii} ? 1 : 0 if defined $opts->{ascii};
   return 1 if $^O eq 'MSWin32';
   for my $k (qw(LC_ALL LC_CTYPE LANG)) {
     my $v = $ENV{$k};
-    return 0 if defined($v) && $v =~ /UTF-?8/i;
+    next unless defined($v) && length($v);
+    return $v =~ /UTF-?8/i ? 0 : 1;
   }
   return 1;
 }
@@ -350,8 +351,9 @@ decimals when C<< float => 1 >>).
 
 =item B<detect_ascii(\%opts)>
 
-Returns true when C<< ascii => 1 >>, on C<MSWin32>, or when locale environment
-variables do not indicate UTF-8.
+A defined C<ascii> option forces ASCII (true) or Unicode (false).
+Otherwise, use ASCII on C<MSWin32> or if the first non-empty value of
+C<LC_ALL>, C<LC_CTYPE>, and C<LANG> does not indicate UTF-8.
 
 =back
 
